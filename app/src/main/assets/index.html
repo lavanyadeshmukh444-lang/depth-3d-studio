@@ -1,0 +1,2608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DEPTH 3D — After Effects Style 3D Scene Animator</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+    <style>
+    :root {
+      --background: #0c0d10;
+      --content: #111318;
+      --card: #15171e;
+      --sidebar: #13151b;
+      --card-border: #262a35;
+      --border: #282c38;
+      --foreground: #f2f4f8;
+      --muted-foreground: #969eae;
+      --placeholder: #6b7280;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --secondary: #222631;
+      --secondary-foreground: #e5e7eb;
+    }
+  </style>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle pro scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-foreground) 30%, transparent); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted-foreground) 50%, transparent); }
+
+    /* Custom precision sliders */
+    input[type="range"].studio-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 99px;
+      background: color-mix(in srgb, var(--foreground) 15%, transparent);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].studio-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 1.5px solid var(--card);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    /* Studio 3D Viewport */
+    #viewport-wrap {
+      background:
+        radial-gradient(circle at 50% 40%, rgba(255,255,255,0.03), transparent 70%),
+        repeating-conic-gradient(rgba(128,128,128,0.04) 0% 25%, transparent 0% 50%) 50% / 20px 20px,
+        #111214;
+    }
+
+    #stage-frame {
+      position: relative;
+      overflow: hidden;
+      background: #0c0d10;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      transform-origin: center center;
+    }
+
+    #camera-rig {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      pointer-events: none;
+    }
+
+    #world-space {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .scene-layer {
+      position: absolute;
+      transform-style: preserve-3d;
+      will-change: transform, filter, opacity;
+      pointer-events: auto;
+      user-select: none;
+      cursor: grab;
+    }
+    .scene-layer:active { cursor: grabbing; }
+    .scene-layer.is-locked { pointer-events: none; }
+
+    .layer-content {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .layer-content.is-text {
+      overflow: visible;
+    }
+
+    .layer-texture-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+    }
+
+    .layer-selection-box {
+      position: absolute;
+      inset: -3px;
+      border: 1.5px solid #3b82f6;
+      border-radius: 3px;
+      pointer-events: none;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.45);
+    }
+    .layer-selection-box .handle {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      background: #ffffff;
+      border: 1.5px solid #3b82f6;
+      border-radius: 1px;
+    }
+    .layer-selection-box .handle.tl { left: -4px; top: -4px; }
+    .layer-selection-box .handle.tr { right: -4px; top: -4px; }
+    .layer-selection-box .handle.bl { left: -4px; bottom: -4px; }
+    .layer-selection-box .handle.br { right: -4px; bottom: -4px; }
+
+    .layer-tag {
+      position: absolute;
+      left: -3px;
+      top: -20px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding: 1px 6px;
+      border-radius: 2px;
+      background: #3b82f6;
+      color: #fff;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    /* Master film grain & vignette */
+    #master-grain, #master-vignette, #master-guides, #master-letterbox {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    #master-grain { z-index: 40; mix-blend-mode: overlay; }
+    #master-vignette { z-index: 41; }
+    #master-letterbox { z-index: 42; display: flex; flex-direction: column; justify-content: space-between; }
+    #master-letterbox .bar { background: #000; width: 100%; height: 10%; }
+    #master-guides { z-index: 43; }
+
+    /* Ortho grid floor */
+    #ortho-grid {
+      position: absolute;
+      width: 1400px;
+      height: 1400px;
+      left: -700px;
+      top: -700px;
+      background-image:
+        linear-gradient(rgba(59,130,246,0.2) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(59,130,246,0.2) 1px, transparent 1px);
+      background-size: 80px 80px;
+      transform: rotateX(90deg) translateZ(-260px);
+      pointer-events: none;
+    }
+
+    /* Timeline playhead & keyframes */
+    .kf-diamond {
+      width: 9px;
+      height: 9px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      border-radius: 1px;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.1s ease;
+    }
+    .kf-diamond:hover {
+      transform: translate(-50%, -50%) rotate(45deg) scale(1.3);
+    }
+
+    .kf-btn {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .kf-btn:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+    .kf-btn .diamond {
+      width: 7px;
+      height: 7px;
+      transform: rotate(45deg);
+      border: 1.5px solid currentColor;
+      border-radius: 1px;
+    }
+    .kf-btn.has-kf .diamond { border-color: #f59e0b; background: color-mix(in srgb, #f59e0b 35%, transparent); }
+    .kf-btn.at-kf .diamond { border-color: #f59e0b; background: #f59e0b; }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    .preset-card {
+      transition: all 0.14s ease;
+    }
+    .preset-card:hover {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 8%, var(--card));
+    }
+    .preset-card.active {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 16%, var(--card));
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+
+    .layer-row.dragging { opacity: 0.4; }
+    .layer-row.drag-over { border-top: 2px solid var(--primary); }
+
+    /* Drag drop overlay */
+    #drop-overlay {
+      display: none;
+    }
+    #drop-overlay.active {
+      display: flex;
+    }
+
+    /* Compact panel toggle on narrow viewports */
+    @media (max-width: 767px) {
+      .side-panel-left { position: fixed; left: 0; top: 44px; bottom: 180px; z-index: 60; box-shadow: 8px 0 30px rgba(0,0,0,0.4); }
+      .side-panel-right { position: fixed; right: 0; top: 44px; bottom: 180px; z-index: 60; box-shadow: -8px 0 30px rgba(0,0,0,0.4); }
+      .side-panel-left.collapsed, .side-panel-right.collapsed { display: none; }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] select-none">
+
+<div id="app" class="flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- TOP TOOLBAR -->
+  <header class="h-11 shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-2.5 flex items-center justify-between gap-2 overflow-x-auto">
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 pr-2 border-r border-[var(--border)]">
+        <div class="w-6 h-6 rounded bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-xs tracking-tighter">3D</div>
+        <span class="font-semibold text-xs tracking-wider uppercase whitespace-nowrap">Depth Studio</span>
+      </div>
+
+      <button id="btn-toggle-left" class="md:hidden px-2 py-1 text-xs rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]" title="Layers">Layers</button>
+
+      <!-- Add layer controls -->
+      <div class="flex items-center gap-1">
+        <button id="btn-add-text" class="px-2 py-1 text-xs rounded bg-[var(--secondary)] hover:opacity-90 text-[var(--secondary-foreground)] font-medium flex items-center gap-1 whitespace-nowrap" title="Add 3D Text Layer">
+          <span class="font-bold">T</span> Text
+        </button>
+        <button id="btn-add-photo" class="px-2 py-1 text-xs rounded bg-[var(--secondary)] hover:opacity-90 text-[var(--secondary-foreground)] font-medium flex items-center gap-1 whitespace-nowrap" title="Upload Photo Layer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          Photo
+        </button>
+        <button id="btn-add-sample" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)] font-medium whitespace-nowrap" title="Add Built-in Artwork Card">
+          + Art
+        </button>
+        <button id="btn-add-shape" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)] font-medium whitespace-nowrap" title="Add 3D Shape / Glass Card">
+          + Card
+        </button>
+        <input id="photo-upload-input" type="file" accept="image/*" class="hidden" />
+      </div>
+    </div>
+
+    <!-- Center view & aspect controls -->
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center bg-[var(--background)] border border-[var(--border)] rounded p-0.5 text-xs">
+        <button data-aspect="16:9" class="aspect-btn px-1.5 py-0.5 rounded font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">16:9</button>
+        <button data-aspect="9:16" class="aspect-btn px-1.5 py-0.5 rounded font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">9:16</button>
+        <button data-aspect="1:1" class="aspect-btn px-1.5 py-0.5 rounded font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">1:1</button>
+        <button data-aspect="4:5" class="aspect-btn px-1.5 py-0.5 rounded font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">4:5</button>
+      </div>
+
+      <div class="flex items-center bg-[var(--background)] border border-[var(--border)] rounded p-0.5 text-xs">
+        <button data-view="camera" class="view-btn px-2 py-0.5 rounded font-medium bg-[var(--secondary)] text-[var(--foreground)]">Camera</button>
+        <button data-view="top" class="view-btn px-2 py-0.5 rounded font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Top</button>
+        <button data-view="side" class="view-btn px-2 py-0.5 rounded font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Side</button>
+      </div>
+    </div>
+
+    <!-- Right actions -->
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="btn-undo" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-35" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="btn-redo" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-35" title="Redo (Ctrl+Y)">Redo</button>
+      <button id="btn-guides" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)]" title="Toggle Safe Guides">Guides</button>
+      <button id="btn-export-json" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)]" title="Save Project JSON">Save</button>
+      <button id="btn-import-json" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)]" title="Load Project JSON">Load</button>
+      <input id="json-upload-input" type="file" accept=".json,application/json" class="hidden" />
+      <button id="btn-toggle-right" class="md:hidden px-2 py-1 text-xs rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]" title="Inspector">Edit</button>
+    </div>
+  </header>
+
+  <!-- MIDDLE WORKSPACE -->
+  <div class="flex-1 min-h-0 flex overflow-hidden relative">
+
+    <!-- LEFT PANEL: LAYERS STACK -->
+    <aside id="left-panel" class="side-panel-left collapsed w-60 shrink-0 bg-[var(--card)] border-r border-[var(--border)] flex flex-col min-h-0">
+      <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Layers</span>
+        <span id="layer-count-badge" class="text-xs mono text-[var(--muted-foreground)]">0</span>
+      </div>
+
+      <!-- Pinned Camera Row -->
+      <div id="camera-layer-row" class="px-2.5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--secondary)]/60 transition">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-5 h-5 rounded bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-semibold truncate">3D Camera</div>
+            <div id="cam-row-preset" class="text-[11px] text-[var(--muted-foreground)] truncate">Parallax Float</div>
+          </div>
+        </div>
+        <span id="cam-row-dof" class="text-[10px] mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 shrink-0">DOF</span>
+      </div>
+
+      <!-- Scrollable Layer List -->
+      <div id="layers-list" class="flex-1 overflow-y-auto divide-y divide-[var(--border)]/50 min-h-0"></div>
+
+      <!-- Scene Background Strip -->
+      <div class="p-2.5 border-t border-[var(--border)] space-y-2 shrink-0 bg-[var(--background)]/40">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-[var(--muted-foreground)]">Comp Background</span>
+          <input id="bg-color-input" type="color" value="#0c0d10" class="w-6 h-5 rounded cursor-pointer border border-[var(--border)] bg-transparent p-0" />
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button data-bg="linear-gradient(145deg, #0b0c10 0%, #1a1c24 55%, #2b1f1a 100%)" class="bg-preset-btn flex-1 h-5 rounded border border-[var(--border)]" style="background: linear-gradient(145deg, #0b0c10 0%, #1a1c24 55%, #2b1f1a 100%)" title="Warm Obsidian"></button>
+          <button data-bg="linear-gradient(160deg, #090e17 0%, #132136 55%, #0c121d 100%)" class="bg-preset-btn flex-1 h-5 rounded border border-[var(--border)]" style="background: linear-gradient(160deg, #090e17 0%, #132136 55%, #0c121d 100%)" title="Midnight Slate"></button>
+          <button data-bg="linear-gradient(155deg, #1b1815 0%, #2d251e 55%, #12100e 100%)" class="bg-preset-btn flex-1 h-5 rounded border border-[var(--border)]" style="background: linear-gradient(155deg, #1b1815 0%, #2d251e 55%, #12100e 100%)" title="Espresso Film"></button>
+          <button data-bg="linear-gradient(150deg, #e8e3da 0%, #d4ccc0 100%)" class="bg-preset-btn flex-1 h-5 rounded border border-[var(--border)]" style="background: linear-gradient(150deg, #e8e3da 0%, #d4ccc0 100%)" title="Editorial Paper"></button>
+          <button data-bg="#070709" class="bg-preset-btn flex-1 h-5 rounded border border-[var(--border)]" style="background: #070709" title="Pure Dark"></button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: 3D STAGE VIEWPORT -->
+    <main id="viewport-wrap" class="flex-1 min-w-0 relative flex items-center justify-center p-4 overflow-hidden">
+      <!-- Drag & drop image hint -->
+      <div id="drop-overlay" class="absolute inset-3 z-50 border-2 border-dashed border-blue-400 bg-blue-500/15 backdrop-blur-sm rounded-xl items-center justify-center text-white font-semibold text-sm pointer-events-none">
+        Drop image here to add as a 3D layer
+      </div>
+
+      <!-- Subtle live HUD -->
+      <div class="absolute top-3 left-3 z-30 flex items-center gap-2 pointer-events-none">
+        <span id="hud-view-badge" class="px-2 py-0.5 rounded bg-black/60 border border-white/10 text-[11px] mono text-white/85">ACTIVE CAM</span>
+        <span id="hud-cam-readout" class="px-2 py-0.5 rounded bg-black/60 border border-white/10 text-[11px] mono text-white/75 hidden sm:inline">Z: 880  ·  FOCUS: 880</span>
+      </div>
+
+      <div class="absolute bottom-3 left-3 z-30 text-[11px] text-white/50 pointer-events-none hidden sm:block">
+        Drag layer: X/Y &nbsp;·&nbsp; Scroll: Z depth &nbsp;·&nbsp; Shift+Drag: Orbit Cam &nbsp;·&nbsp; Space: Play/Pause
+      </div>
+
+      <!-- Quick Scene Preset Pill -->
+      <div class="absolute top-3 right-3 z-30 flex items-center gap-1.5">
+        <select id="quick-motion-select" class="bg-black/70 text-white text-xs border border-white/15 rounded px-2 py-1 outline-none cursor-pointer hover:border-white/30" title="Quick Camera Motion Preset">
+        </select>
+      </div>
+
+      <!-- 3D Composition Frame -->
+      <div id="stage-frame">
+        <div id="camera-rig">
+          <div id="world-space">
+            <div id="ortho-grid" style="display:none;"></div>
+            <!-- Layers dynamically injected here -->
+          </div>
+        </div>
+        <div id="master-grain"></div>
+        <div id="master-vignette"></div>
+        <div id="master-letterbox" style="display:none;">
+          <div class="bar"></div>
+          <div class="bar"></div>
+        </div>
+        <div id="master-guides" style="display:none;">
+          <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <line x1="33.33" y1="0" x2="33.33" y2="100" stroke="rgba(255,255,255,0.28)" stroke-width="0.25" stroke-dasharray="1 1"/>
+            <line x1="66.66" y1="0" x2="66.66" y2="100" stroke="rgba(255,255,255,0.28)" stroke-width="0.25" stroke-dasharray="1 1"/>
+            <line x1="0" y1="33.33" x2="100" y2="33.33" stroke="rgba(255,255,255,0.28)" stroke-width="0.25" stroke-dasharray="1 1"/>
+            <line x1="0" y1="66.66" x2="100" y2="66.66" stroke="rgba(255,255,255,0.28)" stroke-width="0.25" stroke-dasharray="1 1"/>
+            <rect x="10" y="10" width="80" height="80" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="0.22"/>
+            <circle cx="50" cy="50" r="1.2" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="0.25"/>
+          </svg>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT PANEL: INSPECTOR -->
+    <aside id="right-panel" class="side-panel-right collapsed w-72 shrink-0 bg-[var(--card)] border-l border-[var(--border)] flex flex-col min-h-0">
+      <!-- Tabs -->
+      <div class="grid grid-cols-4 border-b border-[var(--border)] text-xs font-medium shrink-0">
+        <button data-tab="transform" class="inspector-tab py-2 border-b-2 border-[var(--primary)] text-[var(--foreground)]">3D</button>
+        <button data-tab="effects" class="inspector-tab py-2 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Effects</button>
+        <button data-tab="style" class="inspector-tab py-2 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Style</button>
+        <button data-tab="camera" class="inspector-tab py-2 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Camera</button>
+      </div>
+
+      <!-- Inspector Body -->
+      <div id="inspector-content" class="flex-1 overflow-y-auto p-3 space-y-4 min-h-0 text-xs"></div>
+    </aside>
+  </div>
+
+  <!-- BOTTOM TIMELINE -->
+  <section class="h-44 shrink-0 bg-[var(--card)] border-t border-[var(--border)] flex flex-col min-w-0">
+    <!-- Transport Controls -->
+    <div class="h-9 px-3 border-b border-[var(--border)] flex items-center justify-between gap-2 overflow-x-auto shrink-0">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-goto-start" class="w-6 h-6 rounded border border-[var(--border)] hover:bg-[var(--secondary)] flex items-center justify-center" title="Go to Start">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="5" width="3" height="14"/><polygon points="20,5 8,12 20,19"/></svg>
+        </button>
+        <button id="btn-play" class="px-2.5 h-6 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold text-xs flex items-center gap-1 hover:opacity-90" title="Play / Pause (Space)">
+          <svg id="icon-play" class="w-3 h-3" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+          <span id="label-play">Play</span>
+        </button>
+        <button id="btn-loop" class="px-2 h-6 rounded border border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)] text-xs font-medium" title="Toggle Loop">Loop</button>
+        <span id="timecode-display" class="mono text-xs px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] tabular-nums">00:00.00 / 00:06.00</span>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <label class="flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
+          Dur
+          <select id="duration-select" class="bg-[var(--background)] border border-[var(--border)] rounded px-1.5 py-0.5 text-xs text-[var(--foreground)] outline-none">
+            <option value="4">4s</option>
+            <option value="6" selected>6s</option>
+            <option value="8">8s</option>
+            <option value="12">12s</option>
+            <option value="16">16s</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
+          Ease
+          <select id="easing-select" class="bg-[var(--background)] border border-[var(--border)] rounded px-1.5 py-0.5 text-xs text-[var(--foreground)] outline-none">
+            <option value="easeInOut" selected>Easy Ease</option>
+            <option value="linear">Linear</option>
+            <option value="easeIn">Ease In</option>
+            <option value="easeOut">Ease Out</option>
+            <option value="snappy">Expo Snappy</option>
+          </select>
+        </label>
+        <button id="btn-add-kf-all" class="px-2 h-6 rounded border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-xs font-medium whitespace-nowrap" title="Add Keyframe on Selected Layer">◆ Keyframe</button>
+        <button id="btn-clear-kfs" class="px-2 h-6 rounded border border-[var(--border)] hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] whitespace-nowrap" title="Clear Keyframes on Selected Layer">Clear ◆</button>
+      </div>
+    </div>
+
+    <!-- Timeline Tracks Area -->
+    <div class="flex-1 flex min-h-0 overflow-hidden">
+      <!-- Track Labels -->
+      <div class="w-40 sm:w-44 shrink-0 border-r border-[var(--border)] overflow-y-hidden bg-[var(--background)]/30 flex flex-col">
+        <div class="h-5 border-b border-[var(--border)] px-2 flex items-center text-[10px] mono uppercase text-[var(--muted-foreground)] shrink-0">Track</div>
+        <div id="timeline-labels" class="flex-1 overflow-y-auto min-h-0"></div>
+      </div>
+
+      <!-- Track Scrub & Keyframes -->
+      <div id="timeline-tracks-wrap" class="flex-1 min-w-0 relative overflow-x-hidden overflow-y-auto flex flex-col cursor-ew-resize">
+        <!-- Time Ruler -->
+        <div id="time-ruler" class="h-5 border-b border-[var(--border)] relative bg-[var(--background)]/50 shrink-0"></div>
+        <!-- Track Bars -->
+        <div id="timeline-tracks" class="flex-1 relative min-h-0"></div>
+        <!-- Vertical Playhead -->
+        <div id="playhead" class="absolute top-0 bottom-0 w-px bg-amber-400 z-30 pointer-events-none" style="left: 0%;">
+          <div class="w-2.5 h-2.5 bg-amber-400 -ml-[4.5px] rounded-b-sm shadow"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<!-- Sample Art Picker Modal -->
+<div id="sample-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl w-full max-w-lg p-4 space-y-3 shadow-2xl">
+    <div class="flex items-center justify-between">
+      <h3 class="font-semibold text-sm">Add Curated 3D Artwork Card</h3>
+      <button id="btn-close-sample-modal" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-sm px-2 py-0.5 rounded">✕</button>
+    </div>
+    <div id="sample-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // =========================================================
+  // 1. PROCEDURAL TEXTURES (Tileable offline canvas data URLs)
+  // =========================================================
+  const TEXTURES = {};
+
+  function buildProceduralTextures() {
+    // Film Grain
+    let c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    let ctx = c.getContext('2d');
+    let img = ctx.createImageData(256, 256);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = Math.random() * 255;
+      img.data[i] = v; img.data[i+1] = v; img.data[i+2] = v; img.data[i+3] = 200;
+    }
+    ctx.putImageData(img, 0, 0);
+    TEXTURES.grain = c.toDataURL('image/png');
+
+    // Matte Paper Fiber
+    c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    ctx = c.getContext('2d');
+    ctx.fillStyle = '#d8d2c7'; ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4200; i++) {
+      const x = Math.random() * 256, y = Math.random() * 256;
+      const len = 2 + Math.random() * 9, ang = Math.random() * Math.PI * 2;
+      ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(60,50,40,0.16)';
+      ctx.lineWidth = 0.6 + Math.random() * 0.8;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang)*len, y + Math.sin(ang)*len); ctx.stroke();
+    }
+    TEXTURES.paper = c.toDataURL('image/png');
+
+    // Raw Concrete / Grit
+    c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    ctx = c.getContext('2d');
+    ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1600; i++) {
+      const x = Math.random() * 256, y = Math.random() * 256, r = 1 + Math.random() * 14;
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 6000; i++) {
+      const x = Math.random() * 256, y = Math.random() * 256;
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.18)';
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+    TEXTURES.concrete = c.toDataURL('image/png');
+
+    // Halftone Dots
+    c = document.createElement('canvas'); c.width = 12; c.height = 12;
+    ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 12, 12);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.arc(3, 3, 2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(9, 9, 2, 0, Math.PI*2); ctx.fill();
+    TEXTURES.halftone = c.toDataURL('image/png');
+
+    // Scanlines
+    c = document.createElement('canvas'); c.width = 4; c.height = 4;
+    ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, 4, 2);
+    TEXTURES.scanlines = c.toDataURL('image/png');
+
+    // Dust & Scratches
+    c = document.createElement('canvas'); c.width = 320; c.height = 320;
+    ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 320, 320);
+    for (let i = 0; i < 180; i++) {
+      ctx.fillStyle = `rgba(255,250,240,${0.15 + Math.random()*0.45})`;
+      ctx.beginPath(); ctx.arc(Math.random()*320, Math.random()*320, 0.5 + Math.random()*1.4, 0, Math.PI*2); ctx.fill();
+    }
+    for (let i = 0; i < 24; i++) {
+      const x = Math.random()*320, y = Math.random()*320;
+      ctx.strokeStyle = `rgba(255,255,255,${0.12 + Math.random()*0.25})`;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (Math.random()-0.5)*14, y + 12 + Math.random()*70); ctx.stroke();
+    }
+    TEXTURES.scratches = c.toDataURL('image/png');
+  }
+
+  // =========================================================
+  // 2. CURATED BUILT-IN ARTWORK CARDS (High-res canvas art)
+  // =========================================================
+  const SAMPLE_ARTS = [];
+
+  function generateArtCard(id, title, subtitle, renderer) {
+    const c = document.createElement('canvas');
+    c.width = 640; c.height = 800;
+    const ctx = c.getContext('2d');
+    renderer(ctx, 640, 800);
+    // Subtle paper grain baked into poster
+    ctx.globalAlpha = 0.08;
+    const pat = ctx.createPattern(dataUrlToImgSyncPlaceholder, 'repeat');
+    ctx.globalAlpha = 1;
+    SAMPLE_ARTS.push({ id, title, subtitle, src: c.toDataURL('image/jpeg', 0.92), width: 320, height: 400 });
+  }
+  const dataUrlToImgSyncPlaceholder = document.createElement('canvas');
+
+  function buildSampleArts() {
+    // 1. Solar Arch (Warm Brutalist)
+    generateArtCard('solar-arch', 'Solar Arch', 'Warm Brutalist', (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#1e1b18'); g.addColorStop(0.55, '#3b2b20'); g.addColorStop(1, '#12100e');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      // Glowing sun disc
+      const sg = ctx.createRadialGradient(w*0.52, h*0.36, 15, w*0.52, h*0.36, 220);
+      sg.addColorStop(0, '#ffe1b5'); sg.addColorStop(0.4, '#e07a3f'); sg.addColorStop(1, 'rgba(224,122,63,0)');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(w*0.52, h*0.36, 220, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#f3a45d'; ctx.beginPath(); ctx.arc(w*0.52, h*0.36, 118, 0, Math.PI*2); ctx.fill();
+      // Brutalist horizon & arch
+      ctx.fillStyle = '#151210'; ctx.fillRect(0, h*0.56, w, h*0.44);
+      ctx.fillStyle = '#241e1a';
+      ctx.beginPath(); ctx.moveTo(0, h); ctx.lineTo(0, h*0.56); ctx.lineTo(w, h*0.46); ctx.lineTo(w, h); ctx.fill();
+      ctx.fillStyle = '#0e0c0b';
+      ctx.fillRect(105, h*0.36, 85, h*0.64);
+      ctx.fillRect(450, h*0.36, 85, h*0.64);
+      ctx.fillRect(105, h*0.26, 430, 100);
+      ctx.strokeStyle = 'rgba(255,225,181,0.35)'; ctx.lineWidth = 2;
+      ctx.strokeRect(36, 36, w-72, h-72);
+      ctx.fillStyle = 'rgba(255,235,210,0.85)'; ctx.font = '600 18px sans-serif';
+      ctx.fillText('ISSUE 04  —  ARCHITECTURE OF LIGHT', 62, h-62);
+    });
+
+    // 2. Alpine Mist (Moody Teal / Silver)
+    generateArtCard('alpine-mist', 'Alpine Mist', 'Cool Cinema', (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0f1d2b'); g.addColorStop(0.5, '#2b4a5e'); g.addColorStop(1, '#091119');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      // Moon
+      ctx.fillStyle = '#ddebf5'; ctx.beginPath(); ctx.arc(w*0.72, h*0.22, 46, 0, Math.PI*2); ctx.fill();
+      // Mountain layers
+      const layers = [
+        { y: 420, color: '#1f394a', pts: [0,460, 130,310, 270,410, 420,260, 560,390, 640,340] },
+        { y: 520, color: '#152735', pts: [0,480, 160,390, 340,490, 480,370, 640,460] },
+        { y: 610, color: '#0c1822', pts: [0,560, 210,480, 390,565, 530,500, 640,550] },
+      ];
+      layers.forEach(l => {
+        ctx.fillStyle = l.color; ctx.beginPath(); ctx.moveTo(0, h);
+        for (let i = 0; i < l.pts.length; i += 2) ctx.lineTo(l.pts[i], l.pts[i+1]);
+        ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+      });
+      // Mist band
+      const mg = ctx.createLinearGradient(0, 410, 0, 560);
+      mg.addColorStop(0, 'rgba(200,225,240,0)'); mg.addColorStop(0.5, 'rgba(180,210,228,0.2)'); mg.addColorStop(1, 'rgba(200,225,240,0)');
+      ctx.fillStyle = mg; ctx.fillRect(0, 410, w, 150);
+      ctx.fillStyle = 'rgba(220,235,245,0.75)'; ctx.font = '500 18px monospace';
+      ctx.fillText('N 46° 32′  ·  ELEV 2,970M', 54, 72);
+    });
+
+    // 3. Monolith Red (Editorial Poster)
+    generateArtCard('monolith-red', 'Monolith', 'Editorial Red', (ctx, w, h) => {
+      ctx.fillStyle = '#e7e1d6'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#c9432b'; ctx.beginPath(); ctx.arc(w*0.5, h*0.44, 190, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#141312'; ctx.fillRect(w*0.28, h*0.22, w*0.44, h*0.56);
+      ctx.fillStyle = '#e7e1d6'; ctx.beginPath(); ctx.arc(w*0.5, h*0.44, 62, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#141312'; ctx.font = '800 58px sans-serif';
+      ctx.fillText('FORM', 48, 86);
+      ctx.fillStyle = '#141312'; ctx.font = '600 18px monospace';
+      ctx.fillText('EXHIBITION  2026', 52, h - 52);
+    });
+
+    // 4. Glass Prism (Dark Abstract)
+    generateArtCard('glass-prism', 'Glass Prism', 'Studio Abstract', (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#0c0d12'); g.addColorStop(0.5, '#191c26'); g.addColorStop(1, '#090a0e');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      // Warm & cool light leaks
+      let rg = ctx.createRadialGradient(180, 240, 10, 180, 240, 280);
+      rg.addColorStop(0, 'rgba(94,164,255,0.45)'); rg.addColorStop(1, 'rgba(94,164,255,0)');
+      ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+      rg = ctx.createRadialGradient(470, 560, 10, 470, 560, 280);
+      rg.addColorStop(0, 'rgba(255,168,94,0.38)'); rg.addColorStop(1, 'rgba(255,168,94,0)');
+      ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+      // Overlapping frosted glass planes
+      ctx.save(); ctx.translate(w/2, h/2); ctx.rotate(-0.22);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2;
+      ctx.fillRect(-150, -210, 260, 360); ctx.strokeRect(-150, -210, 260, 360);
+      ctx.rotate(0.45);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(-120, -160, 260, 340); ctx.strokeRect(-120, -160, 260, 340);
+      ctx.restore();
+    });
+
+    // 5. Desert Dusk (Golden Hour)
+    generateArtCard('desert-dusk', 'Desert Dusk', 'Golden Hour', (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#2a1f31'); g.addColorStop(0.45, '#b86843'); g.addColorStop(0.68, '#f0be7a'); g.addColorStop(1, '#261712');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff0d0'; ctx.beginPath(); ctx.arc(w*0.48, h*0.56, 72, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#5e3422';
+      ctx.beginPath(); ctx.moveTo(0, 520); ctx.quadraticCurveTo(210, 440, 420, 535); ctx.quadraticCurveTo(540, 580, w, 510); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+      ctx.fillStyle = '#2d1811';
+      ctx.beginPath(); ctx.moveTo(0, 620); ctx.quadraticCurveTo(180, 560, 390, 635); ctx.quadraticCurveTo(520, 675, w, 595); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+    });
+
+    // 6. Grid Blueprint (Motion Design)
+    generateArtCard('blueprint', 'Blueprint', 'Tech Minimal', (ctx, w, h) => {
+      ctx.fillStyle = '#0c1522'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(130,185,255,0.14)'; ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = 0; y < h; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+      ctx.strokeStyle = 'rgba(200,228,255,0.75)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(w/2, h/2, 165, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w/2, h/2, 110, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w/2 - 220, h/2); ctx.lineTo(w/2 + 220, h/2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w/2, h/2 - 220); ctx.lineTo(w/2, h/2 + 220); ctx.stroke();
+      ctx.fillStyle = '#8cc2ff'; ctx.font = '600 18px monospace';
+      ctx.fillText('DEPTH MATRIX // 3D SPACE', 50, 68);
+      ctx.fillText('FOCAL: 50MM  F/1.8', 50, h - 50);
+    });
+  }
+
+  // =========================================================
+  // 3. CAMERA MOTION PRESETS (10 Cinema-grade AE motions)
+  // =========================================================
+  const CAMERA_PRESETS = [
+    { id: 'static', name: 'Static', desc: 'Manual camera control' },
+    { id: 'parallaxFloat', name: 'Parallax Float', desc: 'Organic figure-8 drift' },
+    { id: 'slowDollyIn', name: 'Slow Dolly In', desc: 'Smooth cinematic push-in' },
+    { id: 'dollyOut', name: 'Dolly Out', desc: 'Pull back reveal' },
+    { id: 'orbit', name: 'Orbit 3D', desc: 'Horizontal arc showcase' },
+    { id: 'panLR', name: 'Pan Left → Right', desc: 'Lateral truck parallax' },
+    { id: 'craneUp', name: 'Crane Rise', desc: 'Vertical jib + tilt' },
+    { id: 'whipZoom', name: 'Whip Zoom', desc: 'AE snappy punch-in' },
+    { id: 'handheld', name: 'Handheld Drift', desc: 'Natural subtle shake' },
+    { id: 'rackFocus', name: 'Rack Focus', desc: 'Push + pull focus shift' },
+  ];
+
+  // Easing functions
+  const EASING = {
+    linear: t => t,
+    easeIn: t => t * t * t,
+    easeOut: t => 1 - Math.pow(1 - t, 3),
+    easeInOut: t => t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2,
+    snappy: t => t === 0 ? 0 : t === 1 ? 1 : t < 0.5 ? Math.pow(2, 20*t - 10)/2 : (2 - Math.pow(2, -20*t + 10))/2,
+  };
+
+  const ASPECTS = {
+    '16:9': { w: 1280, h: 720 },
+    '9:16': { w: 720, h: 1280 },
+    '1:1':  { w: 960, h: 960 },
+    '4:5':  { w: 800, h: 1000 },
+  };
+
+  // =========================================================
+  // 4. APPLICATION STATE
+  // =========================================================
+  let state = null;
+  let undoStack = [];
+  let redoStack = [];
+  let isPlaying = false;
+  let currentTime = 0; // seconds
+  let lastFrameTs = null;
+  let prevCamPos = { x: 0, y: 0, z: 0, rx: 0, ry: 0 };
+  let lastMotionBlur = 0;
+  let rafId = null;
+
+  const LAYER_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#f97316'];
+
+  function uid() {
+    return 'l_' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function defaultEffects() {
+    return {
+      blur: 0,
+      texture: 'none', // none | grain | paper | concrete | halftone | scanlines | scratches
+      textureIntensity: 35,
+      textureScale: 100,
+      textureBlend: 'overlay',
+      brightness: 100,
+      contrast: 100,
+      saturate: 100,
+      hue: 0,
+      grayscale: 0,
+      sepia: 0,
+      tintColor: '#ff9d5c',
+      tintAmount: 0,
+      shadowOn: true,
+      shadowX: 0,
+      shadowY: 22,
+      shadowBlur: 44,
+      shadowColor: 'rgba(0,0,0,0.55)',
+      glowOn: false,
+      glowRadius: 24,
+      glowColor: '#f59e0b',
+      borderRadius: 10,
+      borderWidth: 0,
+      borderColor: 'rgba(255,255,255,0.28)',
+      backdropBlur: 0,
+    };
+  }
+
+  function defaultTransform(overrides = {}) {
+    return {
+      x: 0, y: 0, z: 0,
+      rx: 0, ry: 0, rz: 0,
+      scaleX: 1, scaleY: 1, lockScale: true,
+      anchorX: 50, anchorY: 50,
+      opacity: 100,
+      blendMode: 'normal',
+      entryAnim: 'none', // none | fade | slideUp | zoom | blurIn
+      entryDur: 1.0,
+      ...overrides
+    };
+  }
+
+  function createInitialState() {
+    return {
+      aspect: '16:9',
+      duration: 6,
+      loop: true,
+      easing: 'easeInOut',
+      viewMode: 'camera', // camera | top | side
+      showGuides: false,
+      background: 'linear-gradient(145deg, #0b0c10 0%, #1a1c24 55%, #2b1f1a 100%)',
+      selectedId: 'camera', // layer id or 'camera'
+      activeTab: 'camera', // transform | effects | style | camera
+      camera: {
+        preset: 'parallaxFloat',
+        intensity: 85,
+        speed: 1,
+        reverse: false,
+        x: 0, y: 0, z: 0,
+        rx: 0, ry: 0, rz: 0,
+        perspective: 1100,
+        dofEnabled: true,
+        focusDistance: 35,
+        aperture: 38,
+        maxBlur: 14,
+        motionBlur: true,
+        motionBlurAmount: 35,
+        vignette: 42,
+        masterGrain: 18,
+        exposure: 100,
+        contrast: 104,
+        letterbox: false,
+      },
+      layers: [
+        {
+          id: 'l_bg_glow',
+          name: 'Ambient Light Orb',
+          type: 'shape',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#f97316',
+          transform: defaultTransform({ x: 80, y: -40, z: -420, scaleX: 1.15, scaleY: 1.15, opacity: 78, blendMode: 'screen' }),
+          effects: { ...defaultEffects(), blur: 28, shadowOn: false, borderRadius: 999 },
+          shape: { kind: 'orb', fill: 'radial-gradient(circle, rgba(245,148,79,0.75) 0%, rgba(180,82,45,0.28) 45%, rgba(0,0,0,0) 72%)', width: 680, height: 680 },
+          keyframes: {}
+        },
+        {
+          id: 'l_back_card',
+          name: 'Alpine Mist Card',
+          type: 'image',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#06b6d4',
+          transform: defaultTransform({ x: -305, y: 35, z: -220, rx: 4, ry: 14, rz: -3, scaleX: 0.92, scaleY: 0.92, opacity: 96 }),
+          effects: { ...defaultEffects(), texture: 'grain', textureIntensity: 28, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', shadowBlur: 55 },
+          media: { src: SAMPLE_ARTS[1]?.src || '', width: 320, height: 400, fit: 'cover', flipH: false, flipV: false },
+          keyframes: {}
+        },
+        {
+          id: 'l_glass_frame',
+          name: 'Glass Frame Panel',
+          type: 'shape',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#8b5cf6',
+          transform: defaultTransform({ x: -20, y: 12, z: -115, rx: 0, ry: -4, rz: 0, opacity: 90 }),
+          effects: { ...defaultEffects(), shadowOn: false, borderRadius: 14, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.18)', backdropBlur: 6, texture: 'grain', textureIntensity: 14 },
+          shape: { kind: 'rect', fill: 'rgba(255,255,255,0.04)', width: 760, height: 400 },
+          keyframes: {}
+        },
+        {
+          id: 'l_hero_photo',
+          name: 'Solar Arch Poster',
+          type: 'image',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#f59e0b',
+          transform: defaultTransform({ x: 230, y: 8, z: -10, rx: -2, ry: -11, rz: 2, scaleX: 1.05, scaleY: 1.05, opacity: 100 }),
+          effects: { ...defaultEffects(), texture: 'paper', textureIntensity: 22, textureBlend: 'soft-light', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,228,196,0.28)', shadowBlur: 65, shadowY: 28 },
+          media: { src: SAMPLE_ARTS[0]?.src || '', width: 340, height: 425, fit: 'cover', flipH: false, flipV: false },
+          keyframes: {}
+        },
+        {
+          id: 'l_hero_title',
+          name: 'Main Title 3D',
+          type: 'text',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#3b82f6',
+          transform: defaultTransform({ x: -135, y: -22, z: 75, rx: 0, ry: 4, rz: 0, opacity: 100 }),
+          effects: { ...defaultEffects(), texture: 'concrete', textureIntensity: 20, textureBlend: 'overlay', shadowOn: true, shadowY: 18, shadowBlur: 36, shadowColor: 'rgba(0,0,0,0.65)', borderRadius: 0 },
+          text: {
+            content: 'DEPTH\nSTUDIO',
+            font: 'Inter, -apple-system, sans-serif',
+            size: 112,
+            weight: 800,
+            italic: false,
+            letterSpacing: -3,
+            lineHeight: 0.9,
+            align: 'left',
+            color: '#f7f4ee',
+            gradientOn: false,
+            gradA: '#ffffff',
+            gradB: '#f2b880',
+            strokeOn: false,
+            strokeWidth: 2,
+            strokeColor: '#000000',
+            boxOn: false,
+            boxColor: 'rgba(12,13,16,0.65)',
+            boxPad: 16
+          },
+          keyframes: {
+            z: [{ t: 0, v: 40 }, { t: 6, v: 105 }]
+          }
+        },
+        {
+          id: 'l_sub_label',
+          name: 'Subtitle Tagline',
+          type: 'text',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#10b981',
+          transform: defaultTransform({ x: -135, y: 122, z: 120, rx: 0, ry: 4, rz: 0, opacity: 92 }),
+          effects: { ...defaultEffects(), shadowOn: true, shadowY: 8, shadowBlur: 18, shadowColor: 'rgba(0,0,0,0.5)', borderRadius: 6 },
+          text: {
+            content: '3D CAMERA  ·  DOF BLUR  ·  TEXTURES',
+            font: 'ui-monospace, SFMono-Regular, monospace',
+            size: 15,
+            weight: 600,
+            italic: false,
+            letterSpacing: 4,
+            lineHeight: 1.3,
+            align: 'left',
+            color: '#f3b778',
+            gradientOn: false,
+            gradA: '#fff',
+            gradB: '#f3b778',
+            strokeOn: false,
+            strokeWidth: 1,
+            strokeColor: '#000',
+            boxOn: true,
+            boxColor: 'rgba(15,15,18,0.55)',
+            boxPad: 8
+          },
+          keyframes: {}
+        },
+        {
+          id: 'l_fg_tag',
+          name: 'Foreground Glass Chip',
+          type: 'text',
+          visible: true,
+          locked: false,
+          solo: false,
+          colorTag: '#ec4899',
+          transform: defaultTransform({ x: 350, y: -195, z: 220, rx: 0, ry: -8, rz: 4, opacity: 90 }),
+          effects: { ...defaultEffects(), shadowOn: true, shadowY: 16, shadowBlur: 32, shadowColor: 'rgba(0,0,0,0.5)', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)', backdropBlur: 8 },
+          text: {
+            content: '●  24 FPS  LIVE 3D',
+            font: 'ui-monospace, SFMono-Regular, monospace',
+            size: 13,
+            weight: 700,
+            italic: false,
+            letterSpacing: 2,
+            lineHeight: 1.2,
+            align: 'center',
+            color: '#ffffff',
+            gradientOn: false,
+            gradA: '#fff',
+            gradB: '#ccc',
+            strokeOn: false,
+            strokeWidth: 1,
+            strokeColor: '#000',
+            boxOn: true,
+            boxColor: 'rgba(255,255,255,0.1)',
+            boxPad: 10
+          },
+          keyframes: {}
+        }
+      ]
+    };
+  }
+
+  function pushUndo() {
+    undoStack.push(JSON.stringify(state));
+    if (undoStack.length > 35) undoStack.shift();
+    redoStack = [];
+    updateUndoButtons();
+  }
+
+  function updateUndoButtons() {
+    const u = document.getElementById('btn-undo');
+    const r = document.getElementById('btn-redo');
+    if (u) u.disabled = undoStack.length === 0;
+    if (r) r.disabled = redoStack.length === 0;
+  }
+
+  function getSelectedLayer() {
+    if (!state || state.selectedId === 'camera') return null;
+    return state.layers.find(l => l.id === state.selectedId) || null;
+  }
+
+  // =========================================================
+  // 5. KEYFRAME INTERPOLATION
+  // =========================================================
+  function getPropValueAtTime(layer, prop, baseVal, t) {
+    const kfs = layer.keyframes && layer.keyframes[prop];
+    if (!kfs || kfs.length === 0) return baseVal;
+    const sorted = [...kfs].sort((a, b) => a.t - b.t);
+    if (t <= sorted[0].t) return sorted[0].v;
+    if (t >= sorted[sorted.length - 1].t) return sorted[sorted.length - 1].v;
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i], b = sorted[i + 1];
+      if (t >= a.t && t <= b.t) {
+        const span = b.t - a.t || 0.0001;
+        const p = (t - a.t) / span;
+        const easeFn = EASING[state.easing] || EASING.easeInOut;
+        return a.v + (b.v - a.v) * easeFn(p);
+      }
+    }
+    return baseVal;
+  }
+
+  function hasKfAtTime(layer, prop, t) {
+    const kfs = layer.keyframes && layer.keyframes[prop];
+    if (!kfs) return false;
+    return kfs.some(k => Math.abs(k.t - t) < 0.08);
+  }
+
+  function toggleKeyframe(layer, prop, currentVal) {
+    pushUndo();
+    if (!layer.keyframes) layer.keyframes = {};
+    if (!layer.keyframes[prop]) layer.keyframes[prop] = [];
+    const idx = layer.keyframes[prop].findIndex(k => Math.abs(k.t - currentTime) < 0.08);
+    if (idx >= 0) {
+      layer.keyframes[prop].splice(idx, 1);
+      if (layer.keyframes[prop].length === 0) delete layer.keyframes[prop];
+    } else {
+      layer.keyframes[prop].push({ t: Number(currentTime.toFixed(2)), v: Number(currentVal) });
+      layer.keyframes[prop].sort((a, b) => a.t - b.t);
+    }
+    renderInspector();
+    renderTimeline();
+  }
+
+  // =========================================================
+  // 6. CAMERA MOTION ENGINE
+  // =========================================================
+  function evaluateCameraAtTime(t) {
+    const cam = state.camera;
+    const dur = state.duration || 6;
+    const rawP = ((t / dur) * (cam.speed || 1)) % 1;
+    const p = cam.reverse ? (1 - rawP) : rawP;
+    const ease = EASING[state.easing] || EASING.easeInOut;
+    const ep = ease(p);
+    const k = (cam.intensity ?? 100) / 100;
+    const tau = p * Math.PI * 2;
+
+    let mx = 0, my = 0, mz = 0, mrx = 0, mry = 0, mrz = 0, mFocusOffset = 0;
+
+    switch (cam.preset) {
+      case 'slowDollyIn':
+        mz = (-120 + ep * 290) * k;
+        mry = (-4 + ep * 8) * k;
+        break;
+      case 'dollyOut':
+        mz = (200 - ep * 320) * k;
+        mrx = (3 - ep * 6) * k;
+        break;
+      case 'orbit':
+        mry = Math.sin(tau) * 19 * k;
+        mrx = Math.cos(tau) * 4.5 * k;
+        mx = -Math.sin(tau) * 65 * k;
+        mz = Math.cos(tau) * 55 * k;
+        break;
+      case 'parallaxFloat':
+        mx = Math.sin(tau) * 54 * k;
+        my = Math.sin(tau * 2) * 18 * k;
+        mz = Math.cos(tau) * 42 * k;
+        mry = -Math.sin(tau) * 6.5 * k;
+        mrx = Math.cos(tau) * 3.0 * k;
+        mrz = Math.sin(tau) * 1.1 * k;
+        break;
+      case 'panLR':
+        mx = (-190 + ep * 380) * k;
+        mry = (9 - ep * 18) * k;
+        mz = Math.sin(p * Math.PI) * 35 * k;
+        break;
+      case 'craneUp':
+        my = (135 - ep * 270) * k;
+        mrx = (-11 + ep * 20) * k;
+        mz = (-40 + ep * 80) * k;
+        break;
+      case 'whipZoom': {
+        const w = EASING.snappy(p);
+        mz = (-260 + w * 430) * k;
+        mrz = Math.sin(p * Math.PI) * -5.5 * k;
+        break;
+      }
+      case 'handheld':
+        mx = (Math.sin(t * 1.7) * 20 + Math.cos(t * 3.9) * 9) * k;
+        my = (Math.cos(t * 1.3) * 16 + Math.sin(t * 4.7) * 7) * k;
+        mz = Math.sin(t * 0.9) * 28 * k;
+        mry = Math.sin(t * 1.2) * 3.5 * k;
+        mrx = Math.cos(t * 1.5) * 2.5 * k;
+        mrz = Math.sin(t * 2.1) * 1.6 * k;
+        break;
+      case 'rackFocus':
+        mz = (-60 + ep * 175) * k;
+        mry = (-5 + ep * 10) * k;
+        mFocusOffset = (-250 + ep * 420) * k;
+        break;
+      default:
+        break;
+    }
+
+    return {
+      x: cam.x + mx,
+      y: cam.y + my,
+      z: cam.z + mz,
+      rx: cam.rx + mrx,
+      ry: cam.ry + mry,
+      rz: cam.rz + mrz,
+      focusDistance: Math.max(-500, Math.min(1000, cam.focusDistance + mFocusOffset)),
+    };
+  }
+
+  // =========================================================
+  // 7. STAGE RENDERING (DOM 3D Scene Engine)
+  // =========================================================
+  const stageFrame = document.getElementById('stage-frame');
+  const cameraRig = document.getElementById('camera-rig');
+  const worldSpace = document.getElementById('world-space');
+  const orthoGrid = document.getElementById('ortho-grid');
+  const layerDomMap = new Map();
+
+  function resizeStage() {
+    const wrap = document.getElementById('viewport-wrap');
+    const a = ASPECTS[state.aspect] || ASPECTS['16:9'];
+    const pad = 28;
+    const availW = Math.max(200, wrap.clientWidth - pad * 2);
+    const availH = Math.max(160, wrap.clientHeight - pad * 2);
+    const scale = Math.min(availW / a.w, availH / a.h);
+    stageFrame.style.width = a.w + 'px';
+    stageFrame.style.height = a.h + 'px';
+    stageFrame.style.transform = `scale(${scale})`;
+    stageFrame.dataset.scale = String(scale);
+  }
+
+  function ensureLayerElement(layer) {
+    let el = layerDomMap.get(layer.id);
+    if (el) return el;
+
+    el = document.createElement('div');
+    el.className = 'scene-layer';
+    el.dataset.id = layer.id;
+
+    const content = document.createElement('div');
+    content.className = 'layer-content';
+
+    const inner = document.createElement('div');
+    inner.className = 'layer-inner w-full h-full';
+
+    const tex = document.createElement('div');
+    tex.className = 'layer-texture-overlay';
+
+    const sel = document.createElement('div');
+    sel.className = 'layer-selection-box';
+    sel.innerHTML = `<div class="layer-tag"></div><span class="handle tl"></span><span class="handle tr"></span><span class="handle bl"></span><span class="handle br"></span>`;
+
+    content.appendChild(inner);
+    content.appendChild(tex);
+    el.appendChild(content);
+    el.appendChild(sel);
+
+    // Direct canvas interaction
+    el.addEventListener('pointerdown', (e) => {
+      if (layer.locked) return;
+      if (e.shiftKey) return; // let viewport handle camera orbit
+      e.stopPropagation();
+      selectObject(layer.id);
+      startLayerDrag(e, layer);
+    });
+
+    worldSpace.appendChild(el);
+    layerDomMap.set(layer.id, el);
+    return el;
+  }
+
+  function syncSceneFrame() {
+    // Background & master filters
+    stageFrame.style.background = state.background;
+
+    const cam = state.camera;
+    const evalCam = evaluateCameraAtTime(currentTime);
+
+    // Camera velocity for simulated motion blur
+    const speedMag = Math.hypot(
+      evalCam.x - prevCamPos.x,
+      evalCam.y - prevCamPos.y,
+      (evalCam.z - prevCamPos.z) * 0.7,
+      (evalCam.ry - prevCamPos.ry) * 8,
+      (evalCam.rx - prevCamPos.rx) * 8
+    );
+    prevCamPos = { x: evalCam.x, y: evalCam.y, z: evalCam.z, rx: evalCam.rx, ry: evalCam.ry };
+    const rawMb = (isPlaying && cam.motionBlur) ? Math.min(8, speedMag * (cam.motionBlurAmount / 100) * 0.12) : 0;
+    lastMotionBlur = lastMotionBlur * 0.65 + rawMb * 0.35;
+
+    // Perspective & Multi-view camera mode
+    if (state.viewMode === 'camera') {
+      cameraRig.style.perspective = `${cam.perspective}px`;
+      worldSpace.style.transform =
+        `translate3d(${-evalCam.x}px, ${-evalCam.y}px, ${evalCam.z}px) ` +
+        `rotateX(${-evalCam.rx}deg) rotateY(${-evalCam.ry}deg) rotateZ(${-evalCam.rz}deg)`;
+      orthoGrid.style.display = 'none';
+      document.getElementById('hud-view-badge').textContent = 'ACTIVE CAM';
+    } else if (state.viewMode === 'top') {
+      cameraRig.style.perspective = '1800px';
+      worldSpace.style.transform = `translate3d(0px, -60px, -380px) rotateX(82deg)`;
+      orthoGrid.style.display = 'block';
+      document.getElementById('hud-view-badge').textContent = 'TOP ORTHO (Z-DEPTH)';
+    } else {
+      cameraRig.style.perspective = '1800px';
+      worldSpace.style.transform = `translate3d(0px, 0px, -340px) rotateY(-82deg)`;
+      orthoGrid.style.display = 'block';
+      document.getElementById('hud-view-badge').textContent = 'SIDE ORTHO (Z-DEPTH)';
+    }
+
+    document.getElementById('hud-cam-readout').textContent =
+      `Z: ${Math.round(evalCam.z)}  ·  FOCUS: ${Math.round(evalCam.focusDistance)}  ·  DOF: ${cam.dofEnabled ? cam.aperture + '%' : 'OFF'}`;
+
+    // Check solo state
+    const hasSolo = state.layers.some(l => l.solo);
+
+    // Clean removed layers
+    const validIds = new Set(state.layers.map(l => l.id));
+    for (const [id, el] of layerDomMap.entries()) {
+      if (!validIds.has(id)) {
+        el.remove();
+        layerDomMap.delete(id);
+      }
+    }
+
+    // Update every layer
+    state.layers.forEach((layer, idx) => {
+      const el = ensureLayerElement(layer);
+      const isVis = layer.visible && (!hasSolo || layer.solo);
+      el.style.display = isVis ? 'block' : 'none';
+      if (!isVis) return;
+
+      el.classList.toggle('is-locked', !!layer.locked);
+
+      const tr = layer.transform;
+      const fx = layer.effects;
+
+      // Keyframed values
+      let x = getPropValueAtTime(layer, 'x', tr.x, currentTime);
+      let y = getPropValueAtTime(layer, 'y', tr.y, currentTime);
+      let z = getPropValueAtTime(layer, 'z', tr.z, currentTime);
+      let rx = getPropValueAtTime(layer, 'rx', tr.rx, currentTime);
+      let ry = getPropValueAtTime(layer, 'ry', tr.ry, currentTime);
+      let rz = getPropValueAtTime(layer, 'rz', tr.rz, currentTime);
+      let sx = getPropValueAtTime(layer, 'scaleX', tr.scaleX, currentTime);
+      let sy = tr.lockScale ? sx : getPropValueAtTime(layer, 'scaleY', tr.scaleY, currentTime);
+      let op = getPropValueAtTime(layer, 'opacity', tr.opacity, currentTime);
+      let manualBlur = getPropValueAtTime(layer, 'blur', fx.blur, currentTime);
+
+      // Optional entry animation
+      let entryBlur = 0;
+      if (tr.entryAnim && tr.entryAnim !== 'none') {
+        const ep = Math.min(1, Math.max(0, currentTime / Math.max(0.2, tr.entryDur || 1)));
+        const eased = EASING.easeOut(ep);
+        if (tr.entryAnim === 'fade') op *= eased;
+        if (tr.entryAnim === 'slideUp') { op *= eased; y += (1 - eased) * 140; rx += (1 - eased) * 18; }
+        if (tr.entryAnim === 'zoom') { op *= eased; const sc = 0.72 + eased * 0.28; sx *= sc; sy *= sc; }
+        if (tr.entryAnim === 'blurIn') { op *= eased; entryBlur = (1 - eased) * 20; }
+      }
+
+      // Compute true After Effects Depth of Field blur relative to camera focal plane
+      let dofBlur = 0;
+      if (cam.dofEnabled && state.viewMode === 'camera') {
+        const effectiveZ = z + evalCam.z;
+        const distFromFocus = Math.abs(effectiveZ - evalCam.focusDistance);
+        dofBlur = Math.min(cam.maxBlur, distFromFocus * (cam.aperture / 100) * 0.045);
+      }
+
+      const totalBlur = Math.max(0, manualBlur + dofBlur + entryBlur + lastMotionBlur * 0.65);
+
+      // Layer content rendering
+      const content = el.querySelector('.layer-content');
+      const inner = el.querySelector('.layer-inner');
+      const texEl = el.querySelector('.layer-texture-overlay');
+      const selBox = el.querySelector('.layer-selection-box');
+
+      el.style.zIndex = String(10 + idx);
+      el.style.opacity = String(Math.max(0, Math.min(1, op / 100)));
+      el.style.mixBlendMode = tr.blendMode || 'normal';
+      el.style.transformOrigin = `${tr.anchorX}% ${tr.anchorY}%`;
+      el.style.transform =
+        `translate(-50%, -50%) ` +
+        `translate3d(${x}px, ${y}px, ${z}px) ` +
+        `rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg) ` +
+        `scale3d(${sx}, ${sy}, 1)`;
+
+      // Filter stack
+      const filters = [];
+      if (totalBlur > 0.05) filters.push(`blur(${totalBlur.toFixed(2)}px)`);
+      if (fx.brightness !== 100) filters.push(`brightness(${fx.brightness}%)`);
+      if (fx.contrast !== 100) filters.push(`contrast(${fx.contrast}%)`);
+      if (fx.saturate !== 100) filters.push(`saturate(${fx.saturate}%)`);
+      if (fx.hue !== 0) filters.push(`hue-rotate(${fx.hue}deg)`);
+      if (fx.grayscale > 0) filters.push(`grayscale(${fx.grayscale}%)`);
+      if (fx.sepia > 0) filters.push(`sepia(${fx.sepia}%)`);
+      if (fx.shadowOn && layer.type === 'text') {
+        filters.push(`drop-shadow(${fx.shadowX}px ${fx.shadowY}px ${fx.shadowBlur}px ${fx.shadowColor})`);
+      }
+      if (fx.glowOn) {
+        filters.push(`drop-shadow(0px 0px ${fx.glowRadius}px ${fx.glowColor})`);
+      }
+      el.style.filter = filters.join(' ');
+
+      // Box framing & shadow for photo/shape
+      content.classList.toggle('is-text', layer.type === 'text');
+      content.style.borderRadius = `${fx.borderRadius || 0}px`;
+      content.style.border = fx.borderWidth > 0 ? `${fx.borderWidth}px solid ${fx.borderColor}` : 'none';
+      content.style.backdropFilter = fx.backdropBlur > 0 ? `blur(${fx.backdropBlur}px)` : 'none';
+      content.style.webkitBackdropFilter = content.style.backdropFilter;
+      content.style.boxShadow = (fx.shadowOn && layer.type !== 'text')
+        ? `${fx.shadowX}px ${fx.shadowY}px ${fx.shadowBlur}px ${fx.shadowColor}`
+        : 'none';
+
+      // Type-specific markup (cached via signature to keep 60fps!)
+      const sig = JSON.stringify({ type: layer.type, t: layer.text, m: layer.media, s: layer.shape, tintC: fx.tintColor, tintA: fx.tintAmount });
+      if (inner.dataset.sig !== sig) {
+        inner.dataset.sig = sig;
+        if (layer.type === 'text') {
+          const tx = layer.text;
+          el.style.width = 'auto';
+          el.style.height = 'auto';
+          const bgStyle = tx.boxOn ? `background:${tx.boxColor};padding:${tx.boxPad}px ${tx.boxPad*1.4}px;border-radius:${fx.borderRadius||6}px;` : '';
+          const strokeStyle = tx.strokeOn ? `-webkit-text-stroke:${tx.strokeWidth}px ${tx.strokeColor};` : '';
+          const fillStyle = tx.gradientOn
+            ? `background-image:linear-gradient(135deg, ${tx.gradA}, ${tx.gradB});-webkit-background-clip:text;background-clip:text;color:transparent;`
+            : `color:${tx.color};`;
+          inner.innerHTML = `<div style="white-space:pre-line;font-family:${tx.font};font-size:${tx.size}px;font-weight:${tx.weight};font-style:${tx.italic?'italic':'normal'};letter-spacing:${tx.letterSpacing}px;line-height:${tx.lineHeight};text-align:${tx.align};${bgStyle}"><span style="${fillStyle}${strokeStyle}">${escapeHtml(tx.content)}</span></div>`;
+        } else if (layer.type === 'image') {
+          const m = layer.media;
+          el.style.width = `${m.width}px`;
+          el.style.height = `${m.height}px`;
+          const flip = `scale(${m.flipH ? -1 : 1}, ${m.flipV ? -1 : 1})`;
+          const tint = fx.tintAmount > 0 ? `<div style="position:absolute;inset:0;background:${fx.tintColor};opacity:${fx.tintAmount/100};mix-blend-mode:color;pointer-events:none;"></div>` : '';
+          inner.innerHTML = `<img src="${m.src}" draggable="false" style="width:100%;height:100%;object-fit:${m.fit || 'cover'};transform:${flip};display:block;" />${tint}`;
+        } else if (layer.type === 'shape') {
+          const s = layer.shape;
+          el.style.width = `${s.width}px`;
+          el.style.height = `${s.height}px`;
+          inner.innerHTML = `<div style="width:100%;height:100%;background:${s.fill};"></div>`;
+        }
+      }
+
+      // Per-layer procedural texture overlay (works on Photos, Shapes AND Text!)
+      if (fx.texture && fx.texture !== 'none' && TEXTURES[fx.texture]) {
+        texEl.style.display = 'block';
+        texEl.style.backgroundImage = `url(${TEXTURES[fx.texture]})`;
+        texEl.style.backgroundSize = `${Math.max(40, (fx.textureScale || 100) * 2.2)}px`;
+        texEl.style.opacity = String((fx.textureIntensity || 0) / 100);
+        texEl.style.mixBlendMode = fx.textureBlend || 'overlay';
+      } else {
+        texEl.style.display = 'none';
+      }
+
+      // Selection indicator
+      const isSelected = state.selectedId === layer.id;
+      selBox.style.display = isSelected ? 'block' : 'none';
+      if (isSelected) {
+        selBox.querySelector('.layer-tag').textContent = `${layer.name} · Z:${Math.round(z)}`;
+      }
+    });
+
+    // Master Camera Atmosphere (Grain, Vignette, Letterbox, Exposure/Contrast, Guides)
+    const grainEl = document.getElementById('master-grain');
+    if (cam.masterGrain > 0) {
+      grainEl.style.display = 'block';
+      grainEl.style.backgroundImage = `url(${TEXTURES.grain})`;
+      grainEl.style.backgroundSize = '220px';
+      grainEl.style.opacity = String(cam.masterGrain / 100);
+      // Slight subtle jitter when playing for real cinema grain
+      if (isPlaying) {
+        grainEl.style.backgroundPosition = `${Math.floor(Math.random()*200)}px ${Math.floor(Math.random()*200)}px`;
+      }
+    } else {
+      grainEl.style.display = 'none';
+    }
+
+    const vigEl = document.getElementById('master-vignette');
+    vigEl.style.background = cam.vignette > 0
+      ? `radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,${(cam.vignette/100)*0.92}) 100%)`
+      : 'none';
+
+    document.getElementById('master-letterbox').style.display = cam.letterbox ? 'flex' : 'none';
+    document.getElementById('master-guides').style.display = state.showGuides ? 'block' : 'none';
+    cameraRig.style.filter = `brightness(${cam.exposure}%) contrast(${cam.contrast}%)`;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // =========================================================
+  // 8. DIRECT VIEWPORT DRAG & WHEEL INTERACTIONS
+  // =========================================================
+  function startLayerDrag(e, layer) {
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = layer.transform.x;
+    const origY = layer.transform.y;
+    const stageScale = parseFloat(stageFrame.dataset.scale) || 1;
+    let moved = false;
+
+    const onMove = (ev) => {
+      const dx = (ev.clientX - startX) / stageScale;
+      const dy = (ev.clientY - startY) / stageScale;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+        if (!moved) { pushUndo(); moved = true; }
+      }
+      layer.transform.x = Math.round(origX + dx);
+      layer.transform.y = Math.round(origY + dy);
+      syncSceneFrame();
+      updateInspectorLiveNumbers();
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (moved) renderInspector();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  const viewportWrap = document.getElementById('viewport-wrap');
+  viewportWrap.addEventListener('pointerdown', (e) => {
+    if (e.shiftKey) {
+      // Orbit camera directly
+      const sx = e.clientX, sy = e.clientY;
+      const orx = state.camera.rx, ory = state.camera.ry;
+      pushUndo();
+      const onMove = (ev) => {
+        state.camera.ry = Number((ory - (ev.clientX - sx) * 0.16).toFixed(1));
+        state.camera.rx = Number((orx + (ev.clientY - sy) * 0.14).toFixed(1));
+        syncSceneFrame();
+        if (state.activeTab === 'camera') renderInspector();
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    } else if (e.target === viewportWrap || e.target === stageFrame) {
+      selectObject('camera');
+    }
+  });
+
+  viewportWrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 18 : -18;
+    const layer = getSelectedLayer();
+    if (layer && !layer.locked) {
+      layer.transform.z = Math.max(-900, Math.min(600, Math.round(layer.transform.z + delta)));
+      renderLayersList();
+    } else {
+      state.camera.z = Math.max(-600, Math.min(700, Math.round(state.camera.z + delta)));
+    }
+    syncSceneFrame();
+    updateInspectorLiveNumbers();
+  }, { passive: false });
+
+  // Drag & drop image upload directly onto viewport
+  viewportWrap.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    document.getElementById('drop-overlay').classList.add('active');
+  });
+  viewportWrap.addEventListener('dragleave', (e) => {
+    if (e.target === viewportWrap) document.getElementById('drop-overlay').classList.remove('active');
+  });
+  viewportWrap.addEventListener('drop', (e) => {
+    e.preventDefault();
+    document.getElementById('drop-overlay').classList.remove('active');
+    const file = e.dataTransfer?.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      loadImageFileAsLayer(file);
+    }
+  });
+
+  // =========================================================
+  // 9. LAYERS PANEL RENDERING
+  // =========================================================
+  let dragLayerIndex = null;
+
+  function renderLayersList() {
+    const list = document.getElementById('layers-list');
+    const camRow = document.getElementById('camera-layer-row');
+    document.getElementById('layer-count-badge').textContent = String(state.layers.length);
+
+    // Highlight camera row
+    const camActive = state.selectedId === 'camera';
+    camRow.classList.toggle('bg-[var(--primary)]/15', camActive);
+    const presetObj = CAMERA_PRESETS.find(p => p.id === state.camera.preset);
+    document.getElementById('cam-row-preset').textContent = presetObj ? presetObj.name : 'Static';
+    document.getElementById('cam-row-dof').textContent = state.camera.dofEnabled ? 'DOF' : 'OFF';
+
+    // Display top-to-bottom (highest zIndex/last array item on top)
+    list.innerHTML = '';
+    const reversed = [...state.layers].map((l, i) => ({ l, i })).reverse();
+
+    reversed.forEach(({ l: layer, i: realIdx }) => {
+      const row = document.createElement('div');
+      const isSel = state.selectedId === layer.id;
+      row.className = `layer-row px-2 py-1.5 flex items-center gap-1.5 cursor-pointer transition text-xs ${isSel ? 'bg-[var(--primary)]/15' : 'hover:bg-[var(--secondary)]/50'}`;
+      row.draggable = true;
+      row.dataset.index = String(realIdx);
+
+      const typeBadge = layer.type === 'text' ? 'T' : layer.type === 'image' ? 'IMG' : 'SHP';
+
+      row.innerHTML = `
+        <button class="btn-vis w-5 h-5 rounded flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] ${layer.visible ? '' : 'opacity-35'}" title="Toggle Visibility">
+          ${layer.visible
+            ? `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`
+            : `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M1 1l22 22"/></svg>`
+          }
+        </button>
+        <button class="btn-solo w-4 h-4 rounded text-[10px] font-bold ${layer.solo ? 'bg-amber-500 text-black' : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)]'}" title="Solo Layer">S</button>
+        <span class="w-1.5 h-6 rounded-full shrink-0" style="background:${layer.colorTag}"></span>
+        <div class="flex-1 min-w-0">
+          <div class="font-medium truncate leading-tight ${layer.visible ? '' : 'opacity-50'}">${escapeHtml(layer.name)}</div>
+          <div class="text-[10px] mono text-[var(--muted-foreground)] flex items-center gap-1.5">
+            <span>${typeBadge}</span>
+            <span>Z:${Math.round(layer.transform.z)}</span>
+            ${layer.effects.texture !== 'none' ? `<span class="text-amber-400">TX</span>` : ''}
+          </div>
+        </div>
+        <div class="flex items-center gap-0.5 shrink-0">
+          <button class="btn-dup w-5 h-5 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)]" title="Duplicate">⧉</button>
+          <button class="btn-del w-5 h-5 rounded text-[var(--muted-foreground)] hover:text-red-400 hover:bg-red-500/10" title="Delete">✕</button>
+        </div>
+      `;
+
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        selectObject(layer.id);
+      });
+      row.querySelector('.btn-vis').addEventListener('click', () => {
+        pushUndo(); layer.visible = !layer.visible; renderLayersList(); syncSceneFrame(); renderTimeline();
+      });
+      row.querySelector('.btn-solo').addEventListener('click', () => {
+        pushUndo(); layer.solo = !layer.solo; renderLayersList(); syncSceneFrame();
+      });
+      row.querySelector('.btn-dup').addEventListener('click', () => duplicateLayer(layer.id));
+      row.querySelector('.btn-del').addEventListener('click', () => deleteLayer(layer.id));
+
+      // Drag reorder
+      row.addEventListener('dragstart', () => { dragLayerIndex = realIdx; row.classList.add('dragging'); });
+      row.addEventListener('dragend', () => { dragLayerIndex = null; row.classList.remove('dragging'); });
+      row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
+      row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        if (dragLayerIndex === null || dragLayerIndex === realIdx) return;
+        pushUndo();
+        const [moved] = state.layers.splice(dragLayerIndex, 1);
+        state.layers.splice(realIdx, 0, moved);
+        renderLayersList();
+        renderTimeline();
+        syncSceneFrame();
+      });
+
+      list.appendChild(row);
+    });
+  }
+
+  function selectObject(id) {
+    state.selectedId = id;
+    if (id === 'camera') {
+      state.activeTab = 'camera';
+    } else if (state.activeTab === 'camera') {
+      state.activeTab = 'transform';
+    }
+    updateInspectorTabs();
+    renderLayersList();
+    renderInspector();
+    renderTimeline();
+    syncSceneFrame();
+  }
+
+  function updateInspectorTabs() {
+    document.querySelectorAll('.inspector-tab').forEach(btn => {
+      const active = btn.dataset.tab === state.activeTab;
+      btn.classList.toggle('border-[var(--primary)]', active);
+      btn.classList.toggle('text-[var(--foreground)]', active);
+      btn.classList.toggle('border-transparent', !active);
+      btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+    });
+  }
+
+  // =========================================================
+  // 10. INSPECTOR RENDERING (Transform, Effects, Style, Camera)
+  // =========================================================
+  function sliderRow({ id, label, min, max, step = 1, value, unit = '', kfProp = null, layer = null, onInput }) {
+    const wrap = document.createElement('div');
+    wrap.className = 'space-y-1';
+    const hasKf = kfProp && layer ? (layer.keyframes?.[kfProp]?.length > 0) : false;
+    const atKf = kfProp && layer ? hasKfAtTime(layer, kfProp, currentTime) : false;
+
+    wrap.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1 min-w-0">
+          ${kfProp && layer ? `<button class="kf-btn ${hasKf?'has-kf':''} ${atKf?'at-kf':''}" data-kf="${kfProp}" title="Toggle Keyframe at Current Time"><span class="diamond"></span></button>` : ''}
+          <span class="text-[var(--muted-foreground)] truncate">${label}</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <input type="number" class="mono text-[11px] w-14 text-right bg-[var(--background)] border border-[var(--border)] rounded px-1 py-0.5 text-[var(--foreground)] outline-none" data-num="${id}" value="${value}" step="${step}" />
+          ${unit ? `<span class="text-[10px] text-[var(--muted-foreground)] w-4">${unit}</span>` : ''}
+        </div>
+      </div>
+      <input type="range" class="studio-slider w-full" data-range="${id}" min="${min}" max="${max}" step="${step}" value="${value}" />
+    `;
+
+    const rangeEl = wrap.querySelector(`[data-range="${id}"]`);
+    const numEl = wrap.querySelector(`[data-num="${id}"]`);
+
+    rangeEl.addEventListener('pointerdown', () => pushUndo(), { once: false });
+    rangeEl.addEventListener('input', () => {
+      const v = parseFloat(rangeEl.value);
+      numEl.value = String(v);
+      onInput(v);
+      syncSceneFrame();
+    });
+    numEl.addEventListener('change', () => {
+      pushUndo();
+      const v = parseFloat(numEl.value) || 0;
+      rangeEl.value = String(v);
+      onInput(v);
+      syncSceneFrame();
+    });
+    if (kfProp && layer) {
+      wrap.querySelector('.kf-btn').addEventListener('click', () => {
+        toggleKeyframe(layer, kfProp, parseFloat(numEl.value) || 0);
+      });
+    }
+    return wrap;
+  }
+
+  function sectionCard(title, extraEl = null) {
+    const sec = document.createElement('div');
+    sec.className = 'p-2.5 rounded-lg bg-[var(--background)]/60 border border-[var(--border)] space-y-2.5';
+    const hdr = document.createElement('div');
+    hdr.className = 'flex items-center justify-between';
+    hdr.innerHTML = `<span class="text-[11px] font-semibold uppercase tracking-wider text-[var(--foreground)]/85">${title}</span>`;
+    if (extraEl) hdr.appendChild(extraEl);
+    sec.appendChild(hdr);
+    return sec;
+  }
+
+  function updateInspectorLiveNumbers() {
+    const layer = getSelectedLayer();
+    if (!layer || state.activeTab !== 'transform') return;
+    const setVal = (key, val) => {
+      const r = document.querySelector(`[data-range="${key}"]`);
+      const n = document.querySelector(`[data-num="${key}"]`);
+      if (r) r.value = String(val);
+      if (n) n.value = String(val);
+    };
+    setVal('posX', Math.round(layer.transform.x));
+    setVal('posY', Math.round(layer.transform.y));
+    setVal('posZ', Math.round(layer.transform.z));
+  }
+
+  function renderInspector() {
+    const host = document.getElementById('inspector-content');
+    host.innerHTML = '';
+
+    const tab = state.activeTab;
+    const layer = getSelectedLayer();
+
+    if (tab === 'camera' || !layer) {
+      renderCameraInspector(host);
+      return;
+    }
+
+    // Selected layer header
+    const hdr = document.createElement('div');
+    hdr.className = 'flex items-center justify-between gap-2 pb-2 border-b border-[var(--border)]';
+    hdr.innerHTML = `
+      <input id="layer-name-input" type="text" value="${escapeHtml(layer.name)}" class="flex-1 min-w-0 bg-transparent border border-transparent hover:border-[var(--border)] focus:border-[var(--primary)] rounded px-1.5 py-0.5 font-semibold text-xs outline-none" />
+      <button id="btn-focus-this-layer" class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-semibold hover:bg-amber-500/25 shrink-0" title="Pull Camera Focus Distance to this Layer">Focus</button>
+    `;
+    host.appendChild(hdr);
+    hdr.querySelector('#layer-name-input').addEventListener('change', (e) => {
+      pushUndo(); layer.name = e.target.value.trim() || 'Layer'; renderLayersList(); renderTimeline();
+    });
+    hdr.querySelector('#btn-focus-this-layer').addEventListener('click', () => {
+      pushUndo();
+      state.camera.dofEnabled = true;
+      state.camera.focusDistance = Math.round(layer.transform.z);
+      syncSceneFrame();
+      renderLayersList();
+    });
+
+    if (tab === 'transform') renderTransformInspector(host, layer);
+    if (tab === 'effects') renderEffectsInspector(host, layer);
+    if (tab === 'style') renderStyleInspector(host, layer);
+  }
+
+  function renderTransformInspector(host, layer) {
+    const tr = layer.transform;
+
+    // Position 3D
+    const resetBtn = document.createElement('button');
+    resetBtn.className = 'text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+    resetBtn.textContent = 'Reset';
+    resetBtn.addEventListener('click', () => {
+      pushUndo();
+      layer.transform = defaultTransform();
+      renderInspector(); syncSceneFrame(); renderLayersList();
+    });
+    const posCard = sectionCard('Position 3D', resetBtn);
+    posCard.appendChild(sliderRow({ id: 'posX', label: 'X', min: -900, max: 900, value: Math.round(tr.x), unit: 'px', kfProp: 'x', layer, onInput: v => { tr.x = v; } }));
+    posCard.appendChild(sliderRow({ id: 'posY', label: 'Y', min: -700, max: 700, value: Math.round(tr.y), unit: 'px', kfProp: 'y', layer, onInput: v => { tr.y = v; } }));
+    posCard.appendChild(sliderRow({ id: 'posZ', label: 'Z Depth', min: -700, max: 500, value: Math.round(tr.z), unit: 'px', kfProp: 'z', layer, onInput: v => { tr.z = v; renderLayersList(); } }));
+    host.appendChild(posCard);
+
+    // Rotation 3D
+    const rotCard = sectionCard('Rotation 3D');
+    rotCard.appendChild(sliderRow({ id: 'rotX', label: 'Pitch X', min: -90, max: 90, step: 0.5, value: tr.rx, unit: '°', kfProp: 'rx', layer, onInput: v => { tr.rx = v; } }));
+    rotCard.appendChild(sliderRow({ id: 'rotY', label: 'Yaw Y', min: -90, max: 90, step: 0.5, value: tr.ry, unit: '°', kfProp: 'ry', layer, onInput: v => { tr.ry = v; } }));
+    rotCard.appendChild(sliderRow({ id: 'rotZ', label: 'Roll Z', min: -180, max: 180, step: 0.5, value: tr.rz, unit: '°', kfProp: 'rz', layer, onInput: v => { tr.rz = v; } }));
+    host.appendChild(rotCard);
+
+    // Scale & Opacity
+    const scCard = sectionCard('Scale & Blending');
+    scCard.appendChild(sliderRow({ id: 'scaleX', label: 'Scale', min: 0.1, max: 3, step: 0.01, value: tr.scaleX, unit: '×', kfProp: 'scaleX', layer, onInput: v => { tr.scaleX = v; if (tr.lockScale) tr.scaleY = v; } }));
+    scCard.appendChild(sliderRow({ id: 'opacity', label: 'Opacity', min: 0, max: 100, step: 1, value: tr.opacity, unit: '%', kfProp: 'opacity', layer, onInput: v => { tr.opacity = v; } }));
+
+    const blendWrap = document.createElement('div');
+    blendWrap.className = 'flex items-center justify-between gap-2 pt-1';
+    blendWrap.innerHTML = `
+      <span class="text-[var(--muted-foreground)]">Blend Mode</span>
+      <select id="blend-select" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+        ${['normal','screen','multiply','overlay','soft-light','lighten','color-dodge','difference'].map(m => `<option value="${m}" ${tr.blendMode===m?'selected':''}>${m}</option>`).join('')}
+      </select>
+    `;
+    blendWrap.querySelector('#blend-select').addEventListener('change', e => { pushUndo(); tr.blendMode = e.target.value; syncSceneFrame(); });
+    scCard.appendChild(blendWrap);
+    host.appendChild(scCard);
+
+    // Entry Animation
+    const inCard = sectionCard('Intro Animation');
+    inCard.innerHTML += `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[var(--muted-foreground)]">Effect</span>
+        <select id="entry-select" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+          <option value="none" ${tr.entryAnim==='none'?'selected':''}>None</option>
+          <option value="fade" ${tr.entryAnim==='fade'?'selected':''}>Fade In</option>
+          <option value="slideUp" ${tr.entryAnim==='slideUp'?'selected':''}>3D Slide Up</option>
+          <option value="zoom" ${tr.entryAnim==='zoom'?'selected':''}>Zoom Punch</option>
+          <option value="blurIn" ${tr.entryAnim==='blurIn'?'selected':''}>Blur Reveal</option>
+        </select>
+      </div>
+    `;
+    inCard.querySelector('#entry-select').addEventListener('change', e => { pushUndo(); tr.entryAnim = e.target.value; syncSceneFrame(); });
+    inCard.appendChild(sliderRow({ id: 'entryDur', label: 'Duration', min: 0.3, max: 3, step: 0.1, value: tr.entryDur || 1, unit: 's', onInput: v => { tr.entryDur = v; } }));
+    host.appendChild(inCard);
+  }
+
+  function renderEffectsInspector(host, layer) {
+    const fx = layer.effects;
+
+    // Blur
+    const blurCard = sectionCard('Blur & Softness');
+    blurCard.appendChild(sliderRow({ id: 'blur', label: 'Gaussian Blur', min: 0, max: 32, step: 0.5, value: fx.blur, unit: 'px', kfProp: 'blur', layer, onInput: v => { fx.blur = v; } }));
+    blurCard.appendChild(sliderRow({ id: 'backdropBlur', label: 'Glass Back Blur', min: 0, max: 24, step: 1, value: fx.backdropBlur, unit: 'px', onInput: v => { fx.backdropBlur = v; } }));
+    host.appendChild(blurCard);
+
+    // Texture Overlay (for photo, text, shape!)
+    const txCard = sectionCard('Texture Overlay');
+    const txSel = document.createElement('div');
+    txSel.className = 'space-y-2';
+    txSel.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[var(--muted-foreground)]">Texture</span>
+        <select id="tx-type" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+          <option value="none" ${fx.texture==='none'?'selected':''}>None</option>
+          <option value="grain" ${fx.texture==='grain'?'selected':''}>35mm Film Grain</option>
+          <option value="paper" ${fx.texture==='paper'?'selected':''}>Cotton Paper Fiber</option>
+          <option value="concrete" ${fx.texture==='concrete'?'selected':''}>Raw Concrete Grit</option>
+          <option value="halftone" ${fx.texture==='halftone'?'selected':''}>Halftone Dots</option>
+          <option value="scanlines" ${fx.texture==='scanlines'?'selected':''}>CRT Scanlines</option>
+          <option value="scratches" ${fx.texture==='scratches'?'selected':''}>Film Dust & Wear</option>
+        </select>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[var(--muted-foreground)]">Blend</span>
+        <select id="tx-blend" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+          ${['overlay','soft-light','multiply','screen','normal'].map(b => `<option value="${b}" ${fx.textureBlend===b?'selected':''}>${b}</option>`).join('')}
+        </select>
+      </div>
+    `;
+    txSel.querySelector('#tx-type').addEventListener('change', e => { pushUndo(); fx.texture = e.target.value; syncSceneFrame(); renderLayersList(); });
+    txSel.querySelector('#tx-blend').addEventListener('change', e => { pushUndo(); fx.textureBlend = e.target.value; syncSceneFrame(); });
+    txCard.appendChild(txSel);
+    txCard.appendChild(sliderRow({ id: 'txInt', label: 'Intensity', min: 0, max: 100, step: 1, value: fx.textureIntensity, unit: '%', onInput: v => { fx.textureIntensity = v; } }));
+    txCard.appendChild(sliderRow({ id: 'txScale', label: 'Scale', min: 25, max: 250, step: 5, value: fx.textureScale, unit: '%', onInput: v => { fx.textureScale = v; } }));
+    host.appendChild(txCard);
+
+    // Color Adjustments
+    const colCard = sectionCard('Color Grade');
+    colCard.appendChild(sliderRow({ id: 'bright', label: 'Brightness', min: 30, max: 200, step: 1, value: fx.brightness, unit: '%', onInput: v => { fx.brightness = v; } }));
+    colCard.appendChild(sliderRow({ id: 'contrast', label: 'Contrast', min: 30, max: 200, step: 1, value: fx.contrast, unit: '%', onInput: v => { fx.contrast = v; } }));
+    colCard.appendChild(sliderRow({ id: 'sat', label: 'Saturation', min: 0, max: 220, step: 1, value: fx.saturate, unit: '%', onInput: v => { fx.saturate = v; } }));
+    colCard.appendChild(sliderRow({ id: 'hue', label: 'Hue Shift', min: -180, max: 180, step: 1, value: fx.hue, unit: '°', onInput: v => { fx.hue = v; } }));
+    colCard.appendChild(sliderRow({ id: 'gray', label: 'Black & White', min: 0, max: 100, step: 1, value: fx.grayscale, unit: '%', onInput: v => { fx.grayscale = v; } }));
+    colCard.appendChild(sliderRow({ id: 'sepia', label: 'Vintage Warmth', min: 0, max: 100, step: 1, value: fx.sepia, unit: '%', onInput: v => { fx.sepia = v; } }));
+    host.appendChild(colCard);
+
+    // Shadow & Glow
+    const shCard = sectionCard('Shadow, Glow & Border');
+    const shRow = document.createElement('div');
+    shRow.className = 'flex items-center justify-between gap-2';
+    shRow.innerHTML = `
+      <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="chk-shadow" ${fx.shadowOn?'checked':''} class="accent-[var(--primary)]" /> Drop Shadow</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="chk-glow" ${fx.glowOn?'checked':''} class="accent-[var(--primary)]" /> Glow</label>
+      <input type="color" id="glow-color" value="${fx.glowColor}" class="w-6 h-5 rounded border border-[var(--border)] bg-transparent p-0 cursor-pointer" />
+    `;
+    shRow.querySelector('#chk-shadow').addEventListener('change', e => { pushUndo(); fx.shadowOn = e.target.checked; syncSceneFrame(); });
+    shRow.querySelector('#chk-glow').addEventListener('change', e => { pushUndo(); fx.glowOn = e.target.checked; syncSceneFrame(); });
+    shRow.querySelector('#glow-color').addEventListener('input', e => { fx.glowColor = e.target.value; syncSceneFrame(); });
+    shCard.appendChild(shRow);
+    shCard.appendChild(sliderRow({ id: 'shBlur', label: 'Shadow Soft', min: 0, max: 100, step: 1, value: fx.shadowBlur, unit: 'px', onInput: v => { fx.shadowBlur = v; } }));
+    shCard.appendChild(sliderRow({ id: 'glowR', label: 'Glow Radius', min: 0, max: 80, step: 1, value: fx.glowRadius, unit: 'px', onInput: v => { fx.glowRadius = v; } }));
+    shCard.appendChild(sliderRow({ id: 'radius', label: 'Corner Radius', min: 0, max: 200, step: 1, value: fx.borderRadius, unit: 'px', onInput: v => { fx.borderRadius = v; } }));
+    shCard.appendChild(sliderRow({ id: 'bWidth', label: 'Border Width', min: 0, max: 14, step: 0.5, value: fx.borderWidth, unit: 'px', onInput: v => { fx.borderWidth = v; } }));
+    host.appendChild(shCard);
+  }
+
+  function renderStyleInspector(host, layer) {
+    if (layer.type === 'text') {
+      const tx = layer.text;
+      const card = sectionCard('Typography');
+      card.innerHTML += `
+        <textarea id="tx-content" rows="3" class="w-full bg-[var(--card)] border border-[var(--border)] rounded p-2 text-xs outline-none focus:border-[var(--primary)] resize-y">${escapeHtml(tx.content)}</textarea>
+        <div class="grid grid-cols-2 gap-2">
+          <select id="tx-font" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none col-span-2">
+            <option value="Inter, -apple-system, sans-serif" ${tx.font.includes('Inter')?'selected':''}>Modern Sans (Inter)</option>
+            <option value="Georgia, 'Times New Roman', serif" ${tx.font.includes('Georgia')?'selected':''}>Editorial Serif</option>
+            <option value="ui-monospace, SFMono-Regular, monospace" ${tx.font.includes('mono')?'selected':''}>Tech Monospace</option>
+            <option value="Impact, 'Arial Black', sans-serif" ${tx.font.includes('Impact')?'selected':''}>Display Condensed</option>
+          </select>
+          <select id="tx-weight" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+            ${[400,500,600,700,800,900].map(w => `<option value="${w}" ${tx.weight==w?'selected':''}>Weight ${w}</option>`).join('')}
+          </select>
+          <select id="tx-align" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+            ${['left','center','right'].map(a => `<option value="${a}" ${tx.align===a?'selected':''}>Align ${a}</option>`).join('')}
+          </select>
+        </div>
+        <div class="flex items-center justify-between pt-1">
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="tx-italic" ${tx.italic?'checked':''} class="accent-[var(--primary)]" /> Italic</label>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[var(--muted-foreground)]">Fill</span>
+            <input type="color" id="tx-color" value="${tx.color}" class="w-6 h-5 rounded border border-[var(--border)] bg-transparent p-0 cursor-pointer" />
+          </div>
+        </div>
+      `;
+      card.querySelector('#tx-content').addEventListener('input', e => { tx.content = e.target.value; syncSceneFrame(); });
+      card.querySelector('#tx-font').addEventListener('change', e => { pushUndo(); tx.font = e.target.value; syncSceneFrame(); });
+      card.querySelector('#tx-weight').addEventListener('change', e => { pushUndo(); tx.weight = Number(e.target.value); syncSceneFrame(); });
+      card.querySelector('#tx-align').addEventListener('change', e => { pushUndo(); tx.align = e.target.value; syncSceneFrame(); });
+      card.querySelector('#tx-italic').addEventListener('change', e => { pushUndo(); tx.italic = e.target.checked; syncSceneFrame(); });
+      card.querySelector('#tx-color').addEventListener('input', e => { tx.color = e.target.value; syncSceneFrame(); });
+      card.appendChild(sliderRow({ id: 'txSize', label: 'Font Size', min: 10, max: 220, step: 1, value: tx.size, unit: 'px', onInput: v => { tx.size = v; } }));
+      card.appendChild(sliderRow({ id: 'txLS', label: 'Letter Spacing', min: -10, max: 24, step: 0.5, value: tx.letterSpacing, unit: 'px', onInput: v => { tx.letterSpacing = v; } }));
+      card.appendChild(sliderRow({ id: 'txLH', label: 'Line Height', min: 0.7, max: 2.2, step: 0.05, value: tx.lineHeight, onInput: v => { tx.lineHeight = v; } }));
+      host.appendChild(card);
+
+      const boxCard = sectionCard('Outline & Backdrop Box');
+      boxCard.innerHTML += `
+        <div class="flex items-center justify-between gap-2">
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="tx-grad" ${tx.gradientOn?'checked':''} class="accent-[var(--primary)]" /> Gradient Fill</label>
+          <div class="flex items-center gap-1">
+            <input type="color" id="tx-ga" value="${tx.gradA}" class="w-5 h-5 rounded border border-[var(--border)] p-0" />
+            <input type="color" id="tx-gb" value="${tx.gradB}" class="w-5 h-5 rounded border border-[var(--border)] p-0" />
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="tx-stroke" ${tx.strokeOn?'checked':''} class="accent-[var(--primary)]" /> Stroke</label>
+          <input type="color" id="tx-sc" value="${tx.strokeColor}" class="w-5 h-5 rounded border border-[var(--border)] p-0" />
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="tx-box" ${tx.boxOn?'checked':''} class="accent-[var(--primary)]" /> Pill / Box BG</label>
+          <input type="color" id="tx-bc" value="#121318" class="w-5 h-5 rounded border border-[var(--border)] p-0" />
+        </div>
+      `;
+      boxCard.querySelector('#tx-grad').addEventListener('change', e => { pushUndo(); tx.gradientOn = e.target.checked; syncSceneFrame(); });
+      boxCard.querySelector('#tx-ga').addEventListener('input', e => { tx.gradA = e.target.value; syncSceneFrame(); });
+      boxCard.querySelector('#tx-gb').addEventListener('input', e => { tx.gradB = e.target.value; syncSceneFrame(); });
+      boxCard.querySelector('#tx-stroke').addEventListener('change', e => { pushUndo(); tx.strokeOn = e.target.checked; syncSceneFrame(); });
+      boxCard.querySelector('#tx-sc').addEventListener('input', e => { tx.strokeColor = e.target.value; syncSceneFrame(); });
+      boxCard.querySelector('#tx-box').addEventListener('change', e => { pushUndo(); tx.boxOn = e.target.checked; syncSceneFrame(); });
+      boxCard.querySelector('#tx-bc').addEventListener('input', e => { tx.boxColor = e.target.value + 'cc'; syncSceneFrame(); });
+      boxCard.appendChild(sliderRow({ id: 'txPad', label: 'Box Padding', min: 2, max: 40, step: 1, value: tx.boxPad, unit: 'px', onInput: v => { tx.boxPad = v; } }));
+      host.appendChild(boxCard);
+
+    } else if (layer.type === 'image') {
+      const m = layer.media;
+      const card = sectionCard('Photo Settings');
+      card.innerHTML += `
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btn-replace-img" class="px-2 py-1.5 rounded bg-[var(--secondary)] hover:opacity-90 font-medium">Upload New</button>
+          <button id="btn-swap-art" class="px-2 py-1.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Pick Art</button>
+        </div>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <span class="text-[var(--muted-foreground)]">Fit Mode</span>
+          <select id="img-fit" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-xs outline-none">
+            <option value="cover" ${m.fit==='cover'?'selected':''}>Cover</option>
+            <option value="contain" ${m.fit==='contain'?'selected':''}>Contain</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-3 pt-1">
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="img-fh" ${m.flipH?'checked':''} class="accent-[var(--primary)]" /> Flip H</label>
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="img-fv" ${m.flipV?'checked':''} class="accent-[var(--primary)]" /> Flip V</label>
+        </div>
+      `;
+      card.querySelector('#btn-replace-img').addEventListener('click', () => {
+        const inp = document.getElementById('photo-upload-input');
+        inp.dataset.replaceId = layer.id;
+        inp.click();
+      });
+      card.querySelector('#btn-swap-art').addEventListener('click', () => openSampleModal(layer.id));
+      card.querySelector('#img-fit').addEventListener('change', e => { pushUndo(); m.fit = e.target.value; syncSceneFrame(); });
+      card.querySelector('#img-fh').addEventListener('change', e => { pushUndo(); m.flipH = e.target.checked; syncSceneFrame(); });
+      card.querySelector('#img-fv').addEventListener('change', e => { pushUndo(); m.flipV = e.target.checked; syncSceneFrame(); });
+      card.appendChild(sliderRow({ id: 'imgW', label: 'Width', min: 80, max: 1200, step: 5, value: m.width, unit: 'px', onInput: v => { m.width = v; } }));
+      card.appendChild(sliderRow({ id: 'imgH', label: 'Height', min: 80, max: 1200, step: 5, value: m.height, unit: 'px', onInput: v => { m.height = v; } }));
+      host.appendChild(card);
+
+      // Color Tint overlay
+      const tintCard = sectionCard('Duotone / Tint');
+      tintCard.innerHTML += `
+        <div class="flex items-center justify-between">
+          <span class="text-[var(--muted-foreground)]">Tint Color</span>
+          <input type="color" id="img-tint-c" value="${layer.effects.tintColor}" class="w-6 h-5 rounded border border-[var(--border)] p-0" />
+        </div>
+      `;
+      tintCard.querySelector('#img-tint-c').addEventListener('input', e => { layer.effects.tintColor = e.target.value; syncSceneFrame(); });
+      tintCard.appendChild(sliderRow({ id: 'imgTintA', label: 'Strength', min: 0, max: 100, step: 1, value: layer.effects.tintAmount, unit: '%', onInput: v => { layer.effects.tintAmount = v; } }));
+      host.appendChild(tintCard);
+
+    } else {
+      const s = layer.shape;
+      const card = sectionCard('Card / Shape Style');
+      card.appendChild(sliderRow({ id: 'shW', label: 'Width', min: 40, max: 1400, step: 5, value: s.width, unit: 'px', onInput: v => { s.width = v; } }));
+      card.appendChild(sliderRow({ id: 'shH', label: 'Height', min: 40, max: 1400, step: 5, value: s.height, unit: 'px', onInput: v => { s.height = v; } }));
+      const presets = document.createElement('div');
+      presets.className = 'grid grid-cols-2 gap-1.5 pt-1';
+      [
+        { name: 'Glass Tint', fill: 'rgba(255,255,255,0.06)' },
+        { name: 'Amber Orb', fill: 'radial-gradient(circle, rgba(245,148,79,0.8) 0%, rgba(180,82,45,0.28) 45%, rgba(0,0,0,0) 72%)' },
+        { name: 'Cyan Glow', fill: 'radial-gradient(circle, rgba(56,189,248,0.68) 0%, rgba(14,116,144,0.22) 48%, rgba(0,0,0,0) 72%)' },
+        { name: 'Solid Dark', fill: 'rgba(14,15,20,0.88)' },
+      ].forEach(p => {
+        const b = document.createElement('button');
+        b.className = 'px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] text-[11px]';
+        b.textContent = p.name;
+        b.addEventListener('click', () => { pushUndo(); s.fill = p.fill; syncSceneFrame(); });
+        presets.appendChild(b);
+      });
+      card.appendChild(presets);
+      host.appendChild(card);
+    }
+  }
+
+  function renderCameraInspector(host) {
+    const cam = state.camera;
+
+    // 1. Prebuilt Camera Motion Grid
+    const presetCard = sectionCard('Prebuilt Camera Motion');
+    const grid = document.createElement('div');
+    grid.className = 'grid grid-cols-2 gap-1.5';
+    CAMERA_PRESETS.forEach(p => {
+      const b = document.createElement('button');
+      b.className = `preset-card text-left px-2 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] ${cam.preset === p.id ? 'active' : ''}`;
+      b.innerHTML = `<div class="font-semibold text-[11px] truncate">${p.name}</div><div class="text-[10px] text-[var(--muted-foreground)] truncate">${p.desc}</div>`;
+      b.addEventListener('click', () => {
+        pushUndo();
+        cam.preset = p.id;
+        syncQuickMotionSelect();
+        renderCameraInspector(host);
+        renderLayersList();
+        syncSceneFrame();
+      });
+      grid.appendChild(b);
+    });
+    presetCard.appendChild(grid);
+    presetCard.appendChild(sliderRow({ id: 'camInt', label: 'Motion Intensity', min: 0, max: 200, step: 5, value: cam.intensity, unit: '%', onInput: v => { cam.intensity = v; } }));
+    presetCard.appendChild(sliderRow({ id: 'camSpd', label: 'Speed Cycles', min: 0.25, max: 3, step: 0.25, value: cam.speed, unit: '×', onInput: v => { cam.speed = v; } }));
+    const revWrap = document.createElement('label');
+    revWrap.className = 'flex items-center gap-1.5 cursor-pointer pt-0.5';
+    revWrap.innerHTML = `<input type="checkbox" ${cam.reverse?'checked':''} class="accent-[var(--primary)]" /> Reverse Motion`;
+    revWrap.querySelector('input').addEventListener('change', e => { pushUndo(); cam.reverse = e.target.checked; syncSceneFrame(); });
+    presetCard.appendChild(revWrap);
+    host.appendChild(presetCard);
+
+    // 2. Depth of Field (Blurness)
+    const dofToggle = document.createElement('label');
+    dofToggle.className = 'flex items-center gap-1 cursor-pointer text-[11px]';
+    dofToggle.innerHTML = `<input type="checkbox" ${cam.dofEnabled?'checked':''} class="accent-[var(--primary)]" /> On`;
+    dofToggle.querySelector('input').addEventListener('change', e => { pushUndo(); cam.dofEnabled = e.target.checked; syncSceneFrame(); renderLayersList(); });
+
+    const dofCard = sectionCard('Depth of Field (DOF)', dofToggle);
+    dofCard.appendChild(sliderRow({ id: 'camFocus', label: 'Focus Z Plane', min: -500, max: 450, step: 5, value: cam.focusDistance, unit: 'px', onInput: v => { cam.focusDistance = v; } }));
+    dofCard.appendChild(sliderRow({ id: 'camAper', label: 'Aperture Blur', min: 0, max: 100, step: 1, value: cam.aperture, unit: '%', onInput: v => { cam.aperture = v; } }));
+    dofCard.appendChild(sliderRow({ id: 'camMaxB', label: 'Max Blur Cap', min: 0, max: 28, step: 1, value: cam.maxBlur, unit: 'px', onInput: v => { cam.maxBlur = v; } }));
+    host.appendChild(dofCard);
+
+    // 3. Lens & Manual Camera Position
+    const resetCamBtn = document.createElement('button');
+    resetCamBtn.className = 'text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+    resetCamBtn.textContent = 'Reset';
+    resetCamBtn.addEventListener('click', () => {
+      pushUndo();
+      cam.x = 0; cam.y = 0; cam.z = 0; cam.rx = 0; cam.ry = 0; cam.rz = 0; cam.perspective = 1100;
+      renderInspector(); syncSceneFrame();
+    });
+    const lensCard = sectionCard('Lens & Camera Offset', resetCamBtn);
+    lensCard.appendChild(sliderRow({ id: 'camFov', label: 'Focal Length', min: 350, max: 2400, step: 10, value: cam.perspective, unit: 'px', onInput: v => { cam.perspective = v; } }));
+    lensCard.appendChild(sliderRow({ id: 'camX', label: 'Pan X', min: -500, max: 500, value: cam.x, unit: 'px', onInput: v => { cam.x = v; } }));
+    lensCard.appendChild(sliderRow({ id: 'camY', label: 'Tilt Y', min: -400, max: 400, value: cam.y, unit: 'px', onInput: v => { cam.y = v; } }));
+    lensCard.appendChild(sliderRow({ id: 'camZ', label: 'Dolly Z', min: -500, max: 600, value: cam.z, unit: 'px', onInput: v => { cam.z = v; } }));
+    lensCard.appendChild(sliderRow({ id: 'camRY', label: 'Orbit Yaw', min: -45, max: 45, step: 0.5, value: cam.ry, unit: '°', onInput: v => { cam.ry = v; } }));
+    lensCard.appendChild(sliderRow({ id: 'camRX', label: 'Orbit Pitch', min: -35, max: 35, step: 0.5, value: cam.rx, unit: '°', onInput: v => { cam.rx = v; } }));
+    lensCard.appendChild(sliderRow({ id: 'camRZ', label: 'Dutch Roll', min: -25, max: 25, step: 0.5, value: cam.rz, unit: '°', onInput: v => { cam.rz = v; } }));
+    host.appendChild(lensCard);
+
+    // 4. Master Atmosphere & Motion Blur
+    const atmCard = sectionCard('Motion Blur & Atmosphere');
+    const mbRow = document.createElement('div');
+    mbRow.className = 'flex items-center justify-between gap-2';
+    mbRow.innerHTML = `
+      <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="chk-mb" ${cam.motionBlur?'checked':''} class="accent-[var(--primary)]" /> Motion Blur</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="chk-lb" ${cam.letterbox?'checked':''} class="accent-[var(--primary)]" /> Cinema Bars</label>
+    `;
+    mbRow.querySelector('#chk-mb').addEventListener('change', e => { pushUndo(); cam.motionBlur = e.target.checked; });
+    mbRow.querySelector('#chk-lb').addEventListener('change', e => { pushUndo(); cam.letterbox = e.target.checked; syncSceneFrame(); });
+    atmCard.appendChild(mbRow);
+    atmCard.appendChild(sliderRow({ id: 'camMbAmt', label: 'Shutter Blur', min: 0, max: 100, step: 1, value: cam.motionBlurAmount, unit: '%', onInput: v => { cam.motionBlurAmount = v; } }));
+    atmCard.appendChild(sliderRow({ id: 'camGrain', label: 'Master Film Grain', min: 0, max: 60, step: 1, value: cam.masterGrain, unit: '%', onInput: v => { cam.masterGrain = v; } }));
+    atmCard.appendChild(sliderRow({ id: 'camVig', label: 'Vignette', min: 0, max: 95, step: 1, value: cam.vignette, unit: '%', onInput: v => { cam.vignette = v; } }));
+    atmCard.appendChild(sliderRow({ id: 'camExp', label: 'Exposure', min: 60, max: 145, step: 1, value: cam.exposure, unit: '%', onInput: v => { cam.exposure = v; } }));
+    atmCard.appendChild(sliderRow({ id: 'camCon', label: 'Contrast', min: 70, max: 150, step: 1, value: cam.contrast, unit: '%', onInput: v => { cam.contrast = v; } }));
+    host.appendChild(atmCard);
+  }
+
+  // =========================================================
+  // 11. TIMELINE RENDERING & SCRUBBING
+  // =========================================================
+  function renderTimeline() {
+    const ruler = document.getElementById('time-ruler');
+    const labels = document.getElementById('timeline-labels');
+    const tracks = document.getElementById('timeline-tracks');
+    const dur = state.duration || 6;
+
+    // Time Ruler ticks
+    ruler.innerHTML = '';
+    const steps = dur <= 8 ? dur : Math.ceil(dur / 2);
+    for (let i = 0; i <= steps; i++) {
+      const sec = (i / steps) * dur;
+      const pct = (sec / dur) * 100;
+      const tick = document.createElement('div');
+      tick.className = 'absolute top-0 bottom-0 border-l border-[var(--border)] pl-1 text-[10px] mono text-[var(--muted-foreground)] pointer-events-none';
+      tick.style.left = pct + '%';
+      tick.textContent = sec.toFixed(sec % 1 === 0 ? 0 : 1) + 's';
+      ruler.appendChild(tick);
+    }
+
+    labels.innerHTML = '';
+    tracks.innerHTML = '';
+
+    // Camera track on top
+    const camLbl = document.createElement('div');
+    camLbl.className = `h-7 px-2 border-b border-[var(--border)]/50 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer ${state.selectedId==='camera' ? 'bg-amber-500/15 text-amber-400' : 'text-[var(--muted-foreground)]'}`;
+    camLbl.textContent = 'Camera · ' + (CAMERA_PRESETS.find(p => p.id === state.camera.preset)?.name || 'Static');
+    camLbl.addEventListener('click', () => selectObject('camera'));
+    labels.appendChild(camLbl);
+
+    const camTrack = document.createElement('div');
+    camTrack.className = 'h-7 border-b border-[var(--border)]/50 relative';
+    camTrack.innerHTML = `<div class="absolute top-1.5 bottom-1.5 left-0 right-0 rounded-sm bg-amber-500/20 border border-amber-500/40 pointer-events-none flex items-center px-2 text-[10px] mono text-amber-300 truncate">${state.camera.preset !== 'static' ? 'MOTION: ' + state.camera.preset.toUpperCase() : 'MANUAL'}</div>`;
+    tracks.appendChild(camTrack);
+
+    // Layer tracks (top-to-bottom matching layers list)
+    const reversed = [...state.layers].reverse();
+    reversed.forEach(layer => {
+      const lbl = document.createElement('div');
+      lbl.className = `h-7 px-2 border-b border-[var(--border)]/40 flex items-center gap-1.5 text-[11px] truncate cursor-pointer ${state.selectedId===layer.id ? 'bg-[var(--primary)]/15 text-[var(--foreground)] font-medium' : 'text-[var(--muted-foreground)]'}`;
+      lbl.innerHTML = `<span class="w-1.5 h-3.5 rounded-full shrink-0" style="background:${layer.colorTag}"></span><span class="truncate">${escapeHtml(layer.name)}</span>`;
+      lbl.addEventListener('click', () => selectObject(layer.id));
+      labels.appendChild(lbl);
+
+      const trk = document.createElement('div');
+      trk.className = 'h-7 border-b border-[var(--border)]/40 relative';
+      const bar = document.createElement('div');
+      bar.className = 'absolute top-1.5 bottom-1.5 left-0 right-0 rounded-sm opacity-85 pointer-events-none';
+      bar.style.background = `color-mix(in srgb, ${layer.colorTag} 22%, transparent)`;
+      bar.style.border = `1px solid color-mix(in srgb, ${layer.colorTag} 45%, transparent)`;
+      trk.appendChild(bar);
+
+      // Keyframe diamonds on track
+      const allTimes = new Set();
+      Object.values(layer.keyframes || {}).forEach(arr => arr.forEach(k => allTimes.add(k.t)));
+      allTimes.forEach(t => {
+        const d = document.createElement('div');
+        d.className = 'kf-diamond absolute top-1/2 bg-amber-400 border border-black/60 z-20';
+        d.style.left = `${Math.min(100, Math.max(0, (t / dur) * 100))}%`;
+        d.title = `Keyframe at ${t.toFixed(2)}s (click to jump)`;
+        d.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          currentTime = t;
+          updateTimeUI();
+          syncSceneFrame();
+          renderInspector();
+        });
+        trk.appendChild(d);
+      });
+
+      tracks.appendChild(trk);
+    });
+
+    updateTimeUI();
+  }
+
+  function updateTimeUI() {
+    const dur = state.duration || 6;
+    const pct = Math.min(100, Math.max(0, (currentTime / dur) * 100));
+    document.getElementById('playhead').style.left = pct + '%';
+    const fmt = (s) => {
+      const sec = Math.floor(s);
+      const ms = Math.floor((s - sec) * 100);
+      return `00:${String(sec).padStart(2,'0')}.${String(ms).padStart(2,'0')}`;
+    };
+    document.getElementById('timecode-display').textContent = `${fmt(currentTime)} / ${fmt(dur)}`;
+  }
+
+  // Timeline scrub interaction
+  const tracksWrap = document.getElementById('timeline-tracks-wrap');
+  function scrubAtClientX(clientX) {
+    const rect = tracksWrap.getBoundingClientRect();
+    const pct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    currentTime = pct * (state.duration || 6);
+    updateTimeUI();
+    syncSceneFrame();
+  }
+  tracksWrap.addEventListener('pointerdown', (e) => {
+    scrubAtClientX(e.clientX);
+    const onMove = (ev) => scrubAtClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      renderInspector();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  // Playback loop
+  function tick(ts) {
+    if (!isPlaying) return;
+    if (lastFrameTs !== null) {
+      const dt = Math.min(0.05, (ts - lastFrameTs) / 1000);
+      currentTime += dt;
+      if (currentTime >= state.duration) {
+        if (state.loop) {
+          currentTime = currentTime % state.duration;
+        } else {
+          currentTime = state.duration;
+          setPlaying(false);
+        }
+      }
+      updateTimeUI();
+      syncSceneFrame();
+    }
+    lastFrameTs = ts;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function setPlaying(next) {
+    isPlaying = next;
+    lastFrameTs = null;
+    document.getElementById('label-play').textContent = isPlaying ? 'Pause' : 'Play';
+    document.getElementById('icon-play').innerHTML = isPlaying
+      ? `<rect x="5" y="4" width="5" height="16"/><rect x="14" y="4" width="5" height="16"/>`
+      : `<polygon points="6,4 20,12 6,20"/>`;
+    if (isPlaying) {
+      rafId = requestAnimationFrame(tick);
+    } else if (rafId) {
+      cancelAnimationFrame(rafId);
+      lastMotionBlur = 0;
+      syncSceneFrame();
+    }
+  }
+
+  // =========================================================
+  // 12. LAYER ACTIONS (Add, Duplicate, Delete, Upload)
+  // =========================================================
+  function addTextLayer() {
+    pushUndo();
+    const id = uid();
+    state.layers.push({
+      id,
+      name: 'Text ' + (state.layers.length + 1),
+      type: 'text',
+      visible: true, locked: false, solo: false,
+      colorTag: LAYER_COLORS[state.layers.length % LAYER_COLORS.length],
+      transform: defaultTransform({ z: 90 + (state.layers.length % 3) * 35 }),
+      effects: { ...defaultEffects(), shadowOn: true, shadowBlur: 28, texture: 'grain', textureIntensity: 16 },
+      text: {
+        content: 'NEW 3D TITLE',
+        font: 'Inter, -apple-system, sans-serif',
+        size: 64, weight: 800, italic: false,
+        letterSpacing: -1, lineHeight: 1.05, align: 'center',
+        color: '#ffffff', gradientOn: false, gradA: '#fff', gradB: '#f5b076',
+        strokeOn: false, strokeWidth: 2, strokeColor: '#000',
+        boxOn: false, boxColor: 'rgba(0,0,0,0.6)', boxPad: 12
+      },
+      keyframes: {}
+    });
+    selectObject(id);
+    state.activeTab = 'style';
+    updateInspectorTabs();
+    renderInspector();
+  }
+
+  function addShapeLayer() {
+    pushUndo();
+    const id = uid();
+    state.layers.push({
+      id,
+      name: 'Glass Card ' + (state.layers.length + 1),
+      type: 'shape',
+      visible: true, locked: false, solo: false,
+      colorTag: LAYER_COLORS[state.layers.length % LAYER_COLORS.length],
+      transform: defaultTransform({ z: -60 }),
+      effects: { ...defaultEffects(), borderRadius: 16, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.22)', backdropBlur: 8, shadowOn: false, texture: 'grain', textureIntensity: 14 },
+      shape: { kind: 'rect', fill: 'rgba(255,255,255,0.06)', width: 420, height: 280 },
+      keyframes: {}
+    });
+    selectObject(id);
+  }
+
+  function addImageLayerFromSrc(src, name = 'Photo Layer', w = 340, h = 420) {
+    pushUndo();
+    const id = uid();
+    state.layers.push({
+      id,
+      name,
+      type: 'image',
+      visible: true, locked: false, solo: false,
+      colorTag: LAYER_COLORS[state.layers.length % LAYER_COLORS.length],
+      transform: defaultTransform({ z: 20 }),
+      effects: { ...defaultEffects(), texture: 'grain', textureIntensity: 18, borderRadius: 10 },
+      media: { src, width: w, height: h, fit: 'cover', flipH: false, flipV: false },
+      keyframes: {}
+    });
+    selectObject(id);
+  }
+
+  function loadImageFileAsLayer(file, replaceId = null) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 420;
+        const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * sc);
+        const h = Math.round(img.height * sc);
+        if (replaceId) {
+          const target = state.layers.find(l => l.id === replaceId);
+          if (target) {
+            pushUndo();
+            target.media.src = reader.result;
+            target.media.width = w; target.media.height = h;
+            target.name = file.name.replace(/\.[^.]+$/, '').slice(0, 22);
+            renderLayersList(); renderInspector(); syncSceneFrame();
+            return;
+          }
+        }
+        addImageLayerFromSrc(reader.result, file.name.replace(/\.[^.]+$/, '').slice(0, 22), w, h);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function duplicateLayer(id) {
+    const src = state.layers.find(l => l.id === id);
+    if (!src) return;
+    pushUndo();
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = uid();
+    copy.name = src.name + ' Copy';
+    copy.transform.x += 28;
+    copy.transform.y += 24;
+    copy.transform.z += 25;
+    state.layers.push(copy);
+    selectObject(copy.id);
+  }
+
+  function deleteLayer(id) {
+    pushUndo();
+    state.layers = state.layers.filter(l => l.id !== id);
+    if (state.selectedId === id) state.selectedId = state.layers[state.layers.length - 1]?.id || 'camera';
+    renderLayersList();
+    renderInspector();
+    renderTimeline();
+    syncSceneFrame();
+  }
+
+  // Sample art picker modal
+  let sampleReplaceTargetId = null;
+  function openSampleModal(replaceId = null) {
+    sampleReplaceTargetId = replaceId;
+    const modal = document.getElementById('sample-modal');
+    const grid = document.getElementById('sample-grid');
+    grid.innerHTML = '';
+    SAMPLE_ARTS.forEach(art => {
+      const card = document.createElement('button');
+      card.className = 'group text-left rounded-lg overflow-hidden border border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] transition';
+      card.innerHTML = `
+        <div class="aspect-[4/5] w-full overflow-hidden"><img src="${art.src}" class="w-full h-full object-cover group-hover:scale-105 transition" /></div>
+        <div class="p-1.5">
+          <div class="text-xs font-semibold truncate">${art.title}</div>
+          <div class="text-[10px] text-[var(--muted-foreground)] truncate">${art.subtitle}</div>
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        if (sampleReplaceTargetId) {
+          const target = state.layers.find(l => l.id === sampleReplaceTargetId);
+          if (target) {
+            pushUndo();
+            target.media.src = art.src;
+            target.name = art.title;
+            renderLayersList(); renderInspector(); syncSceneFrame();
+          }
+        } else {
+          addImageLayerFromSrc(art.src, art.title, art.width, art.height);
+        }
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      });
+      grid.appendChild(card);
+    });
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  // Quick motion select sync
+  function syncQuickMotionSelect() {
+    const sel = document.getElementById('quick-motion-select');
+    if (sel.options.length === 0) {
+      CAMERA_PRESETS.forEach(p => {
+        const o = document.createElement('option');
+        o.value = p.id; o.textContent = 'Cam: ' + p.name;
+        sel.appendChild(o);
+      });
+    }
+    sel.value = state.camera.preset;
+  }
+
+  // =========================================================
+  // 13. WIRE UI EVENTS & KEYBOARD SHORTCUTS
+  // =========================================================
+  function wireEvents() {
+    document.getElementById('btn-add-text').addEventListener('click', addTextLayer);
+    document.getElementById('btn-add-shape').addEventListener('click', addShapeLayer);
+    document.getElementById('btn-add-sample').addEventListener('click', () => openSampleModal(null));
+    document.getElementById('btn-close-sample-modal').addEventListener('click', () => {
+      document.getElementById('sample-modal').classList.add('hidden');
+      document.getElementById('sample-modal').classList.remove('flex');
+    });
+
+    const photoInp = document.getElementById('photo-upload-input');
+    document.getElementById('btn-add-photo').addEventListener('click', () => {
+      photoInp.dataset.replaceId = '';
+      photoInp.click();
+    });
+    photoInp.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) loadImageFileAsLayer(f, photoInp.dataset.replaceId || null);
+      photoInp.value = '';
+    });
+
+    document.getElementById('camera-layer-row').addEventListener('click', () => selectObject('camera'));
+
+    document.querySelectorAll('.inspector-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.tab;
+        updateInspectorTabs();
+        renderInspector();
+      });
+    });
+
+    document.querySelectorAll('.aspect-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pushUndo();
+        state.aspect = btn.dataset.aspect;
+        document.querySelectorAll('.aspect-btn').forEach(b => {
+          const on = b === btn;
+          b.classList.toggle('bg-[var(--primary)]', on);
+          b.classList.toggle('text-[var(--primary-foreground)]', on);
+          b.classList.toggle('text-[var(--muted-foreground)]', !on);
+        });
+        resizeStage(); syncSceneFrame();
+      });
+    });
+
+    document.querySelectorAll('.view-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.viewMode = btn.dataset.view;
+        document.querySelectorAll('.view-btn').forEach(b => {
+          const on = b === btn;
+          b.classList.toggle('bg-[var(--secondary)]', on);
+          b.classList.toggle('text-[var(--foreground)]', on);
+          b.classList.toggle('text-[var(--muted-foreground)]', !on);
+        });
+        syncSceneFrame();
+      });
+    });
+
+    document.getElementById('quick-motion-select').addEventListener('change', e => {
+      pushUndo();
+      state.camera.preset = e.target.value;
+      renderLayersList();
+      if (state.activeTab === 'camera') renderInspector();
+      renderTimeline();
+      syncSceneFrame();
+    });
+
+    document.getElementById('bg-color-input').addEventListener('input', e => {
+      state.background = e.target.value;
+      syncSceneFrame();
+    });
+    document.querySelectorAll('.bg-preset-btn').forEach(b => {
+      b.addEventListener('click', () => { pushUndo(); state.background = b.dataset.bg; syncSceneFrame(); });
+    });
+
+    document.getElementById('btn-guides').addEventListener('click', (e) => {
+      state.showGuides = !state.showGuides;
+      e.target.classList.toggle('bg-[var(--primary)]/20', state.showGuides);
+      syncSceneFrame();
+    });
+
+    // Undo / Redo
+    document.getElementById('btn-undo').addEventListener('click', () => {
+      if (undoStack.length === 0) return;
+      redoStack.push(JSON.stringify(state));
+      state = JSON.parse(undoStack.pop());
+      fullRefresh();
+    });
+    document.getElementById('btn-redo').addEventListener('click', () => {
+      if (redoStack.length === 0) return;
+      undoStack.push(JSON.stringify(state));
+      state = JSON.parse(redoStack.pop());
+      fullRefresh();
+    });
+
+    // Save / Load JSON
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'depth-3d-scene.json'; a.click();
+      URL.revokeObjectURL(url);
+    });
+    const jsonInp = document.getElementById('json-upload-input');
+    document.getElementById('btn-import-json').addEventListener('click', () => jsonInp.click());
+    jsonInp.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const parsed = JSON.parse(r.result);
+          if (parsed && Array.isArray(parsed.layers) && parsed.camera) {
+            pushUndo(); state = parsed; fullRefresh();
+          }
+        } catch (err) { alert('Invalid project JSON file.'); }
+      };
+      r.readAsText(f);
+      jsonInp.value = '';
+    });
+
+    // Timeline transport
+    document.getElementById('btn-play').addEventListener('click', () => setPlaying(!isPlaying));
+    document.getElementById('btn-goto-start').addEventListener('click', () => { currentTime = 0; updateTimeUI(); syncSceneFrame(); });
+    document.getElementById('btn-loop').addEventListener('click', (e) => {
+      state.loop = !state.loop;
+      e.target.classList.toggle('border-[var(--primary)]', state.loop);
+      e.target.classList.toggle('text-[var(--primary)]', state.loop);
+      e.target.classList.toggle('border-[var(--border)]', !state.loop);
+      e.target.classList.toggle('text-[var(--muted-foreground)]', !state.loop);
+    });
+    document.getElementById('duration-select').addEventListener('change', e => {
+      pushUndo(); state.duration = Number(e.target.value);
+      if (currentTime > state.duration) currentTime = state.duration;
+      renderTimeline(); syncSceneFrame();
+    });
+    document.getElementById('easing-select').addEventListener('change', e => {
+      pushUndo(); state.easing = e.target.value; syncSceneFrame();
+    });
+
+    document.getElementById('btn-add-kf-all').addEventListener('click', () => {
+      const layer = getSelectedLayer();
+      if (!layer) return;
+      pushUndo();
+      ['x','y','z','rx','ry','rz','scaleX','opacity'].forEach(p => {
+        if (!layer.keyframes[p]) layer.keyframes[p] = [];
+        const v = layer.transform[p];
+        const idx = layer.keyframes[p].findIndex(k => Math.abs(k.t - currentTime) < 0.08);
+        if (idx >= 0) layer.keyframes[p][idx].v = v;
+        else layer.keyframes[p].push({ t: Number(currentTime.toFixed(2)), v: Number(v) });
+        layer.keyframes[p].sort((a,b) => a.t - b.t);
+      });
+      renderInspector(); renderTimeline();
+    });
+    document.getElementById('btn-clear-kfs').addEventListener('click', () => {
+      const layer = getSelectedLayer();
+      if (!layer) return;
+      pushUndo();
+      layer.keyframes = {};
+      renderInspector(); renderTimeline(); syncSceneFrame();
+    });
+
+    // Responsive panel drawers
+    document.getElementById('btn-toggle-left').addEventListener('click', () => {
+      document.getElementById('left-panel').classList.toggle('collapsed');
+    });
+    document.getElementById('btn-toggle-right').addEventListener('click', () => {
+      document.getElementById('right-panel').classList.toggle('collapsed');
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); setPlaying(!isPlaying); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault(); document.getElementById('btn-undo').click();
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+        e.preventDefault(); document.getElementById('btn-redo').click();
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const l = getSelectedLayer();
+        if (l) { e.preventDefault(); deleteLayer(l.id); }
+      }
+    });
+
+    window.addEventListener('resize', resizeStage);
+  }
+
+  function fullRefresh() {
+    updateUndoButtons();
+    syncQuickMotionSelect();
+    updateInspectorTabs();
+    resizeStage();
+    renderLayersList();
+    renderInspector();
+    renderTimeline();
+    syncSceneFrame();
+  }
+
+  // BOOT
+  buildProceduralTextures();
+  buildSampleArts();
+  state = createInitialState();
+  wireEvents();
+  fullRefresh();
+  // Start live playback automatically so user immediately sees 3D camera parallax & DOF!
+  setPlaying(true);
+})();
+</script>
+</body>
+</html>
